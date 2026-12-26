@@ -1,0 +1,317 @@
+// Screen-space interface: quest card, compass, purse, stamina, speedometer,
+// interaction prompt, toasts, and the title / pause / completion screens.
+
+import { clamp, dist, roundedRect } from './config.js';
+import { currentQuest, questHeadline, shardsFound, QUEST_CHAIN } from './quests.js';
+import { daylight } from './render.js';
+
+const INK = 'rgba(20,32,44,0.78)';
+const PAPER = '#fff7e6';
+const GOLD = '#ffd98a';
+
+function panel(ctx, x, y, w, h, r = 16) {
+  ctx.fillStyle = INK;
+  roundedRect(ctx, x, y, w, h, r); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,217,138,0.45)'; ctx.lineWidth = 1.6;
+  roundedRect(ctx, x, y, w, h, r); ctx.stroke();
+}
+
+function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = text.split(' ');
+  let line = '', yy = y;
+  for (const word of words) {
+    const test = line ? line + ' ' + word : word;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, yy); line = word; yy += lineHeight;
+    } else line = test;
+  }
+  if (line) ctx.fillText(line, x, yy);
+  return yy;
+}
+
+export function drawHud(ctx, G, view) {
+  drawQuestCard(ctx, G);
+  drawCompass(ctx, G, view);
+  drawPurse(ctx, G, view);
+  drawStaminaAndSpeed(ctx, G, view);
+  drawOffscreenArrow(ctx, G, view);
+  if (G.prompt) drawPrompt(ctx, G, view);
+  drawToasts(ctx, G, view);
+  if (G.dialogue) drawDialogue(ctx, G, view);
+}
+
+function drawQuestCard(ctx, G) {
+  const q = currentQuest(G.quests);
+  const x = 22, y = 22, w = 372;
+  const h = q ? 134 : 84;
+  panel(ctx, x, y, w, h, 18);
+  // Wax-seal quest icon.
+  ctx.fillStyle = '#ff8c42';
+  ctx.beginPath(); ctx.arc(x + 38, y + 38, 22, 0, 6.29); ctx.fill();
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 24px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(q ? '✉' : '✦', x + 38, y + 39);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 13px Georgia, serif';
+  ctx.fillText(q ? `DELIVERY ${G.quests.index + 1} OF ${QUEST_CHAIN.length}` : 'THE ISLES ARE YOURS', x + 72, y + 24);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 21px Georgia, serif';
+  ctx.fillText(q ? q.title : 'Free Roam', x + 72, y + 48);
+  ctx.font = '16px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.92)';
+  const endY = wrapText(ctx, questHeadline(G.quests), x + 24, y + 80, w - 48, 20);
+  if (q && G.questTarget) {
+    const metres = Math.round(dist(G.player.x, G.player.y, G.questTarget.x, G.questTarget.y) / 4);
+    ctx.fillStyle = GOLD;
+    ctx.font = 'bold 15px Georgia, serif';
+    ctx.fillText(`➤ ${G.questTarget.name} · ${metres} m · reward ${q.reward} coins`, x + 24, Math.max(endY + 22, y + h - 16));
+  }
+}
+
+function drawCompass(ctx, G, view) {
+  const cx = view.w / 2, y = 40;
+  panel(ctx, cx - 150, y - 22, 300, 44, 22);
+  const dirs = [['N', -Math.PI / 2], ['NE', -Math.PI / 4], ['E', 0], ['SE', Math.PI / 4],
+                ['S', Math.PI / 2], ['SW', 3 * Math.PI / 4], ['W', Math.PI], ['NW', -3 * Math.PI / 4]];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const [label, ang] of dirs) {
+    let rel = ang - G.player.facing;
+    while (rel > Math.PI) rel -= Math.PI * 2;
+    while (rel < -Math.PI) rel += Math.PI * 2;
+    if (Math.abs(rel) > 1.25) continue;
+    const x = cx + rel * 108;
+    ctx.fillStyle = label === 'N' ? '#ff9d5c' : PAPER;
+    ctx.font = `bold ${label.length === 1 ? 18 : 14}px Georgia, serif`;
+    ctx.fillText(label, x, y);
+  }
+  ctx.fillStyle = GOLD;
+  ctx.beginPath();
+  ctx.moveTo(cx, y - 26); ctx.lineTo(cx - 7, y - 38); ctx.lineTo(cx + 7, y - 38);
+  ctx.closePath(); ctx.fill();
+  // Clock: sun / moon dial.
+  const { darkness } = daylight(G.timeOfDay);
+  ctx.font = '17px Georgia, serif';
+  ctx.fillStyle = PAPER;
+  ctx.fillText(darkness > 0.55 ? '☾ night' : darkness > 0.25 ? '☀ dusk' : '☀ day', cx + 196, y);
+}
+
+function drawPurse(ctx, G, view) {
+  const x = view.w - 252, y = 240;
+  panel(ctx, x, y, 230, 46, 23);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#f4c542';
+  ctx.beginPath(); ctx.arc(x + 30, y + 23, 12, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#ffe9a3';
+  ctx.beginPath(); ctx.arc(x + 26, y + 19, 4.5, 0, 6.29); ctx.fill();
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 20px Georgia, serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(String(G.quests.coins), x + 50, y + 24);
+  ctx.fillStyle = '#ffb347';
+  ctx.save();
+  ctx.translate(x + 128, y + 23); ctx.rotate(0.2);
+  ctx.beginPath();
+  ctx.moveTo(0, -13); ctx.lineTo(8, 0); ctx.lineTo(0, 13); ctx.lineTo(-8, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = PAPER;
+  ctx.fillText(`${shardsFound(G.quests)}/12`, x + 146, y + 24);
+}
+
+function drawStaminaAndSpeed(ctx, G, view) {
+  // Stamina (on foot) bottom-left, with the controls reminder.
+  const x = 22, y = view.h - 96;
+  panel(ctx, x, y, 268, 74, 16);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 13px Georgia, serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(G.player.mode === 'foot' ? 'STAMINA · SHIFT TO SPRINT' : G.player.mode === 'bike' ? 'MOTORCYCLE · SHIFT TO BOOST' : 'SAILBOAT · SHIFT TO SURGE', x + 16, y + 20);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  roundedRect(ctx, x + 16, y + 34, 236, 12, 6); ctx.fill();
+  const ratio = G.player.mode === 'foot' ? G.player.stamina : clamp(G.speedRatio, 0, 1);
+  const grad = ctx.createLinearGradient(x + 16, 0, x + 252, 0);
+  grad.addColorStop(0, '#79bd63'); grad.addColorStop(1, '#f4c542');
+  ctx.fillStyle = grad;
+  if (ratio > 0.01) { roundedRect(ctx, x + 16, y + 34, 236 * ratio, 12, 6); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,247,230,0.85)';
+  ctx.font = '13.5px Georgia, serif';
+  ctx.fillText('WASD move · E interact · M map · wheel zoom', x + 16, y + 60);
+
+  // Speedometer bottom-right.
+  const sx = view.w - 150, sy = view.h - 96;
+  panel(ctx, sx, sy, 128, 74, 16);
+  const kmh = Math.round(Math.hypot(G.player.vx, G.player.vy) * 0.14);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText(String(kmh), sx + 64, sy + 30);
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 12px Georgia, serif';
+  ctx.fillText('KM/H', sx + 64, sy + 58);
+}
+
+// Edge arrow pointing at the quest target when it is off-screen.
+function drawOffscreenArrow(ctx, G, view) {
+  if (!G.questTarget) return;
+  const { camera } = G;
+  const sx = (G.questTarget.x - camera.x) * camera.zoom + view.w / 2;
+  const sy = (G.questTarget.y - camera.y) * camera.zoom + view.h / 2;
+  if (sx > 60 && sx < view.w - 60 && sy > 60 && sy < view.h - 60) return;
+  const ang = Math.atan2(sy - view.h / 2, sx - view.w / 2);
+  const ex = clamp(sx, 74, view.w - 74), ey = clamp(sy, 120, view.h - 120);
+  ctx.save();
+  ctx.translate(ex, ey); ctx.rotate(ang);
+  ctx.fillStyle = '#ff8c42';
+  ctx.beginPath();
+  ctx.moveTo(30, 0); ctx.lineTo(-16, -19); ctx.lineTo(-6, 0); ctx.lineTo(-16, 19);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 3; ctx.stroke();
+  ctx.restore();
+  const metres = Math.round(dist(G.player.x, G.player.y, G.questTarget.x, G.questTarget.y) / 4);
+  ctx.fillStyle = INK;
+  roundedRect(ctx, ex - 44, ey + 26, 88, 28, 14); ctx.fill();
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 16px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(`${metres} m`, ex, ey + 41);
+}
+
+function drawPrompt(ctx, G, view) {
+  ctx.font = 'bold 19px Georgia, serif';
+  const w = ctx.measureText(G.prompt).width + 64;
+  const x = view.w / 2 - w / 2, y = view.h - 128;
+  panel(ctx, x, y, w, 48, 24);
+  ctx.fillStyle = '#ff8c42';
+  ctx.beginPath(); ctx.arc(x + 30, y + 24, 16, 0, 6.29); ctx.fill();
+  ctx.fillStyle = PAPER;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('E', x + 30, y + 25);
+  ctx.textAlign = 'left';
+  ctx.fillText(G.prompt, x + 56, y + 25);
+}
+
+function drawDialogue(ctx, G, view) {
+  const w = Math.min(640, view.w - 80);
+  const x = view.w / 2 - w / 2, y = view.h - 216;
+  panel(ctx, x, y, w, 78, 18);
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 16px Georgia, serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(G.dialogue.name, x + 24, y + 22);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'italic 18px Georgia, serif';
+  wrapText(ctx, `“${G.dialogue.line}”`, x + 24, y + 50, w - 48, 22);
+}
+
+function drawToasts(ctx, G, view) {
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  G.toasts.forEach((toast, i) => {
+    const a = clamp(toast.life / 0.6, 0, 1) * clamp((toast.maxLife - toast.life) / 0.25 + 0.2, 0, 1);
+    ctx.font = 'bold 21px Georgia, serif';
+    const w = ctx.measureText(toast.text).width + 52;
+    const x = view.w / 2 - w / 2, y = 158 + i * 54;
+    ctx.globalAlpha = a;
+    panel(ctx, x, y, w, 44, 22);
+    ctx.fillStyle = toast.color || PAPER;
+    ctx.fillText(toast.text, view.w / 2, y + 23);
+    ctx.globalAlpha = 1;
+  });
+}
+
+// ---- Full screens -------------------------------------------------------------------
+export function drawTitle(ctx, G, view) {
+  const grad = ctx.createLinearGradient(0, 0, 0, view.h);
+  grad.addColorStop(0, 'rgba(16,28,52,0.30)');
+  grad.addColorStop(0.6, 'rgba(16,28,52,0.10)');
+  grad.addColorStop(1, 'rgba(16,28,52,0.55)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, view.w, view.h);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.fillText('✦  AN OPEN-WORLD COURIER ADVENTURE  ✦', view.w / 2, view.h * 0.16);
+  ctx.shadowColor = 'rgba(0,0,0,0.55)'; ctx.shadowBlur = 18; ctx.shadowOffsetY = 4;
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 84px Georgia, serif';
+  ctx.fillText('EMBERFALL ISLES', view.w / 2, view.h * 0.16 + 66);
+  ctx.font = 'italic 30px Georgia, serif';
+  ctx.fillStyle = '#ffd98a';
+  ctx.fillText('— Courier of the Dusk —', view.w / 2, view.h * 0.16 + 122);
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  ctx.font = '19px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.95)';
+  ctx.fillText('Ride, sail and walk five islands before dark. Six deliveries, twelve ember shards,', view.w / 2, view.h * 0.16 + 168);
+  ctx.fillText('and one great lamp waiting for its light.', view.w / 2, view.h * 0.16 + 196);
+  // Start button.
+  const bw = 340, bh = 62, bx = view.w / 2 - bw / 2, by = view.h * 0.72;
+  const pulse = 1 + Math.sin(G.t * 3) * 0.015;
+  ctx.save();
+  ctx.translate(view.w / 2, by + bh / 2); ctx.scale(pulse, pulse); ctx.translate(-view.w / 2, -(by + bh / 2));
+  ctx.fillStyle = '#ff8c42';
+  roundedRect(ctx, bx, by, bw, bh, 31); ctx.fill();
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 3;
+  roundedRect(ctx, bx, by, bw, bh, 31); ctx.stroke();
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 25px Georgia, serif';
+  ctx.fillText('▶  Start the Route', view.w / 2, by + bh / 2 + 1);
+  ctx.restore();
+  ctx.font = '16.5px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.9)';
+  ctx.fillText('WASD / arrows — move      Shift — sprint & boost      E — talk, deliver, ride', view.w / 2, by + bh + 42);
+  ctx.fillText('Mouse — aim lantern · click sets a waypoint      M — map      P — pause      Wheel — zoom', view.w / 2, by + bh + 70);
+  G._startButton = { x: bx, y: by, w: bw, h: bh };
+}
+
+export function drawPause(ctx, G, view) {
+  ctx.fillStyle = 'rgba(10,22,36,0.58)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = 460, h = 330, x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
+  panel(ctx, x, y, w, h, 22);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 40px Georgia, serif';
+  ctx.fillText('Paused', view.w / 2, y + 58);
+  ctx.font = '18px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.92)';
+  const lines = [
+    `Deliveries made: ${G.quests.delivered} of ${QUEST_CHAIN.length}`,
+    `Coins: ${G.quests.coins}    Ember shards: ${shardsFound(G.quests)} of 12`,
+    '',
+    'WASD move · Shift sprint/boost · E interact',
+    'M map · mouse aims the lantern · wheel zooms',
+    '',
+    'Press P or Esc to keep riding.',
+  ];
+  lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 118 + i * 30));
+}
+
+export function drawComplete(ctx, G, view) {
+  ctx.fillStyle = 'rgba(10,22,36,0.42)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = 620, h = 380, x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
+  panel(ctx, x, y, w, h, 24);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('✦  THE LAMP IS LIT  ✦', view.w / 2, y + 52);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 46px Georgia, serif';
+  ctx.fillText('Route Complete!', view.w / 2, y + 102);
+  ctx.font = '19px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.94)';
+  const mins = Math.floor(G.elapsed / 60), secs = Math.floor(G.elapsed % 60);
+  const lines = [
+    'Every parcel delivered, and the Duskfall Lighthouse',
+    'burns over Emberfall once more.',
+    '',
+    `Time on the route: ${mins}:${String(secs).padStart(2, '0')}    Coins earned: ${G.quests.coins}`,
+    `Ember shards found: ${shardsFound(G.quests)} of 12`,
+    '',
+    'Press Enter to keep exploring the isles,',
+    'or R to ride the route again from dawn.',
+  ];
+  lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 152 + i * 29));
+}
