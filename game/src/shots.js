@@ -26,13 +26,13 @@ export function applyShot(G, name) {
     G.quests.coins = 64;
     G.quests.shards[8].taken = true; G.quests.shards[9].taken = true;
     stage({
-      x: 1225, y: 1928, facing: 2.32, mode: 'bike',
-      camX: 1075, camY: 1968, zoom: 0.74,
-      timeOfDay: 0.735, t: 41.2, questIndex: 0, stage: 'deliver',
+      x: 1120, y: 1935, facing: 2.69, mode: 'bike',
+      camX: 1075, camY: 1935, zoom: 0.86,
+      timeOfDay: 0.748, t: 41.2, questIndex: 0, stage: 'deliver',
     });
-    p.vx = -330; p.vy = 66; G.speedRatio = 0.58;
-    for (let i = 0; i < 16; i++)
-      G.particles.push({ kind: 'dust', x: p.x + 34 + i * 17, y: p.y - 6 + (i % 3) * 9, vx: 30, vy: 0, rot: 0, vr: 0, life: 0.75 - i * 0.035, maxLife: 0.8, size: 12 + i });
+    p.vx = -400; p.vy = 150; G.speedRatio = 0.72;
+    for (let i = 0; i < 18; i++)
+      G.particles.push({ kind: 'dust', x: p.x + 30 + i * 16, y: p.y - 12 - i * 6 + (i % 3) * 8, vx: 30, vy: 0, rot: 0, vr: 0, life: 0.78 - i * 0.033, maxLife: 0.8, size: 12 + i });
     G.toasts.push({ text: '✉  Saffron rolls aboard — ride for Port Saffron!', life: 3.4, maxLife: 4 });
   } else if (name === 'map') {
     G.quests.coins = 118;
@@ -40,7 +40,7 @@ export function applyShot(G, name) {
     stage({
       x: 1550, y: 1210, facing: -0.6, mode: 'foot',
       camX: 1550, camY: 1150, zoom: 0.7,
-      timeOfDay: 0.71, t: 88.5, questIndex: 2, stage: 'deliver',
+      timeOfDay: 0.745, t: 88.5, questIndex: 2, stage: 'deliver',
     });
     G.mapOpen = true;
   } else if (name === 'quest') {
@@ -50,8 +50,8 @@ export function applyShot(G, name) {
     [0,1,4,8].forEach(i => G.quests.shards[i].taken = true);
     stage({
       x: 2962, y: 596, facing: -0.5, mode: 'foot',
-      camX: 3010, camY: 505, zoom: 0.82,
-      timeOfDay: 0.685, t: 23.7, questIndex: 2, stage: 'pickup',
+      camX: 2820, camY: 545, zoom: 0.76,
+      timeOfDay: 0.70, t: 23.7, questIndex: 2, stage: 'pickup',
     });
     burstConfetti(G, 2985, 545, 130);
     for (const pt of G.particles) if (pt.kind === 'confetti') { pt.x += pt.vx * 0.38; pt.y += pt.vy * 0.38 + 60; pt.rot += pt.vr * 0.38; }
@@ -65,8 +65,8 @@ export function applyShot(G, name) {
     G.lampLit = true;
     stage({
       x: 566, y: 528, facing: -2.2, mode: 'foot',
-      camX: 552, camY: 438, zoom: 0.72,
-      timeOfDay: 0.93, t: 12.4, questIndex: 5, stage: 'deliver',
+      camX: 860, camY: 285, zoom: 0.70,
+      timeOfDay: 0.93, t: 1.43, questIndex: 5, stage: 'deliver',
     });
     G.aimAngle = -2.2;
     G.toasts.push({ text: '✦  The Duskfall lamp burns — every sailor can find home.', life: 3.6, maxLife: 4, color: '#ffd98a' });

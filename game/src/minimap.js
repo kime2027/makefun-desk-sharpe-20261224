@@ -9,11 +9,23 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
   const px = wx => x + wx * sx;
   const py = wy => y + wy * sy;
 
-  // Sea parchment.
-  const sea = ctx.createLinearGradient(x, y, x + w, y + h);
-  sea.addColorStop(0, '#1d5a74'); sea.addColorStop(1, '#2e8b96');
+  // Sea parchment, deeper at the edges like an old chart.
+  const sea = ctx.createRadialGradient(x + w / 2, y + h / 2, h * 0.2, x + w / 2, y + h / 2, w * 0.72);
+  sea.addColorStop(0, '#2e8b96'); sea.addColorStop(0.6, '#1d5a74'); sea.addColorStop(1, '#123a52');
   ctx.fillStyle = sea;
   ctx.fillRect(x, y, w, h);
+  // Depth contour rings inked around each island.
+  for (const isle of ISLANDS) {
+    for (const [scale, alpha] of [[1.14, 0.35], [1.3, 0.2]]) {
+      const pts = islandOutline(isle, scale, 48);
+      ctx.beginPath();
+      pts.forEach((pt, i) => i === 0 ? ctx.moveTo(px(pt.x), py(pt.y)) : ctx.lineTo(px(pt.x), py(pt.y)));
+      ctx.closePath();
+      ctx.strokeStyle = `rgba(150,224,205,${alpha})`;
+      ctx.lineWidth = detailed ? 2 : 1.2;
+      ctx.stroke();
+    }
+  }
 
   // Islands.
   for (const isle of ISLANDS) {
@@ -21,12 +33,20 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
     ctx.beginPath();
     pts.forEach((p, i) => i === 0 ? ctx.moveTo(px(p.x), py(p.y)) : ctx.lineTo(px(p.x), py(p.y)));
     ctx.closePath();
+    ctx.fillStyle = 'rgba(6,32,48,0.35)';
+    ctx.save(); ctx.translate(3, 4); ctx.fill(); ctx.restore();
     ctx.fillStyle = P.sand; ctx.fill();
     const inner = islandOutline(isle, 0.93, 48);
     ctx.beginPath();
     inner.forEach((p, i) => i === 0 ? ctx.moveTo(px(p.x), py(p.y)) : ctx.lineTo(px(p.x), py(p.y)));
     ctx.closePath();
-    ctx.fillStyle = '#79b45e'; ctx.fill();
+    const land = ctx.createRadialGradient(
+      px(isle.cx - isle.rx * 0.3), py(isle.cy - isle.ry * 0.35), 8,
+      px(isle.cx), py(isle.cy), Math.max(isle.rx * sx, isle.ry * sy));
+    land.addColorStop(0, '#9ccb72'); land.addColorStop(0.6, '#79b45e'); land.addColorStop(1, '#55883f');
+    ctx.fillStyle = land; ctx.fill();
+    ctx.strokeStyle = 'rgba(74,110,52,0.55)'; ctx.lineWidth = detailed ? 2 : 1.2;
+    ctx.stroke();
   }
   // Forest speckle and wave marks so the chart feels hand-inked.
   if (detailed) {
@@ -36,6 +56,25 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
       if (ISLANDS.some(isle => ((wx - isle.cx) / isle.rx) ** 2 + ((wy - isle.cy) / isle.ry) ** 2 < 0.72)) {
         ctx.beginPath(); ctx.arc(px(wx), py(wy), 3.2, 0, 6.29); ctx.fill();
       }
+    }
+    // Soft hill shading blobs.
+    for (let i = 0; i < 26; i++) {
+      const wx = ((i * 6151) % WORLD.w), wy = ((i * 12289) % WORLD.h);
+      if (!ISLANDS.some(isle => ((wx - isle.cx) / isle.rx) ** 2 + ((wy - isle.cy) / isle.ry) ** 2 < 0.55)) continue;
+      const g = ctx.createRadialGradient(px(wx), py(wy), 2, px(wx), py(wy), 34);
+      g.addColorStop(0, 'rgba(255,250,210,0.20)');
+      g.addColorStop(1, 'rgba(255,250,210,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(px(wx), py(wy), 34, 0, 6.29); ctx.fill();
+    }
+    // Ember shards still hiding, marked as faint gold diamonds.
+    for (const shard of G.quests.shards) {
+      if (shard.taken) continue;
+      ctx.save();
+      ctx.translate(px(shard.x), py(shard.y)); ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = `rgba(255,179,71,${0.65 + 0.3 * Math.sin(G.t * 3 + shard.x)})`;
+      ctx.fillRect(-4.5, -4.5, 9, 9);
+      ctx.restore();
     }
     ctx.strokeStyle = 'rgba(207,238,230,0.4)'; ctx.lineWidth = 2;
     for (let i = 0; i < 60; i++) {
@@ -56,6 +95,13 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
   }
   // Route to the quest target, inked in ember orange.
   if (G.questTarget) {
+    ctx.strokeStyle = 'rgba(255,140,66,0.28)';
+    ctx.lineWidth = detailed ? 10 : 7;
+    ctx.setLineDash([8, 7]); ctx.lineDashOffset = -G.t * 40;
+    ctx.beginPath();
+    ctx.moveTo(px(G.player.x), py(G.player.y));
+    ctx.lineTo(px(G.questTarget.x), py(G.questTarget.y));
+    ctx.stroke();
     ctx.strokeStyle = '#ff8c42';
     ctx.lineWidth = detailed ? 4.5 : 3;
     ctx.setLineDash([8, 7]);
@@ -111,11 +157,29 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
   ctx.fillStyle = '#ff8c42';
   ctx.beginPath(); ctx.arc(cx, cy, detailed ? 9 : 6.5, 0, 6.29); ctx.fill();
   ctx.strokeStyle = '#fff7e6'; ctx.lineWidth = 3; ctx.stroke();
-  // North arrow.
+  // North arrow / compass rose.
   ctx.fillStyle = '#fff7e6';
-  ctx.font = `bold ${detailed ? 17 : 13}px Georgia, serif`;
-  ctx.textAlign = 'center';
-  ctx.fillText('N ↑', x + w - (detailed ? 34 : 24), y + (detailed ? 24 : 17));
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (detailed) {
+    const rx = x + w - 58, ry = y + 68;
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, long = i % 2 === 0;
+      ctx.save(); ctx.translate(rx, ry); ctx.rotate(a);
+      ctx.fillStyle = i === 0 ? '#ff8c42' : 'rgba(255,247,230,0.9)';
+      ctx.beginPath();
+      ctx.moveTo(0, long ? -30 : -17); ctx.lineTo(5, 0); ctx.lineTo(-5, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath(); ctx.arc(rx, ry, 5, 0, 6.29); ctx.fill();
+    ctx.font = 'bold 16px Georgia, serif';
+    ctx.fillStyle = '#fff7e6';
+    ctx.fillText('N', rx, ry - 42);
+  } else {
+    ctx.font = 'bold 13px Georgia, serif';
+    ctx.fillText('N ↑', x + w - 24, y + 17);
+  }
 }
 
 export function drawMinimap(ctx, G, view) {
@@ -129,6 +193,17 @@ export function drawMinimap(ctx, G, view) {
   ctx.beginPath(); ctx.arc(cx, cy, r, 0, 6.29); ctx.stroke();
   ctx.strokeStyle = 'rgba(122,82,48,0.85)'; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.arc(cx, cy, r + 4, 0, 6.29); ctx.stroke();
+  ctx.strokeStyle = 'rgba(244,197,66,0.75)'; ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(cx, cy, r - 5, 0, 6.29); ctx.stroke();
+  // Cardinal ticks.
+  ctx.strokeStyle = 'rgba(255,247,230,0.9)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 - Math.PI / 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * (r - 9), cy + Math.sin(a) * (r - 9));
+    ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+    ctx.stroke();
+  }
   ctx.fillStyle = 'rgba(24,36,46,0.66)';
   ctx.beginPath(); ctx.roundRect(cx - 52, cy + r - 12, 104, 24, 12); ctx.fill();
   ctx.fillStyle = '#fff7e6';
@@ -144,8 +219,18 @@ export function drawBigMap(ctx, G, view) {
   const h = w * (WORLD.h / WORLD.w);
   const x = (view.w - w) / 2, y = (view.h - h) / 2 + 16;
   // Parchment frame.
-  ctx.fillStyle = '#e9d9b4';
+  const parch = ctx.createRadialGradient(view.w / 2, view.h / 2, h * 0.3, view.w / 2, view.h / 2, w * 0.75);
+  parch.addColorStop(0, '#f2e3bc'); parch.addColorStop(0.8, '#e9d9b4'); parch.addColorStop(1, '#cbb27e');
+  ctx.fillStyle = parch;
   ctx.beginPath(); ctx.roundRect(x - 18, y - 52, w + 36, h + 92, 18); ctx.fill();
+  ctx.save();
+  ctx.beginPath(); ctx.roundRect(x - 18, y - 52, w + 36, h + 92, 18); ctx.clip();
+  ctx.fillStyle = 'rgba(150,115,64,0.16)';
+  for (let i = 0; i < 260; i++) {
+    const fx = x - 18 + ((i * 104729) % (w + 36)), fy = y - 52 + ((i * 7919) % (h + 92));
+    ctx.beginPath(); ctx.arc(fx, fy, 1.6, 0, 6.29); ctx.fill();
+  }
+  ctx.restore();
   ctx.strokeStyle = '#9a6b40'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.roundRect(x - 18, y - 52, w + 36, h + 92, 18); ctx.stroke();
   ctx.fillStyle = '#5a3d28';

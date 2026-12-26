@@ -93,6 +93,10 @@ export const sfx = {
   step()   { noiseBurst({ dur: 0.05, gain: 0.018, freq: 600 }); },
   ui()     { tone(740, { type: 'triangle', dur: 0.09, gain: 0.07 }); },
   fanfare(){ [392, 523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, { type: 'triangle', dur: 0.7, gain: 0.13, delay: i * 0.13 })); },
+  firework(){ noiseBurst({ dur: 0.5, gain: 0.16, freq: 500 }); tone(90, { dur: 0.5, gain: 0.12, slide: -40 });
+    for (let i = 0; i < 6; i++) noiseBurst({ dur: 0.06, gain: 0.05, freq: 3200, delay: 0.18 + i * 0.09 }); },
+  chime()  { const notes = [1046, 1174, 1318, 1568]; tone(notes[Math.floor(Math.random() * notes.length)], { dur: 0.9, gain: 0.035 }); },
+  hint()   { tone(1568, { dur: 0.5, gain: 0.045 }); tone(2093, { dur: 0.7, gain: 0.03, delay: 0.12 }); },
 };
 
 // Motorcycle / boat engine: a sawtooth hum whose pitch tracks speed.

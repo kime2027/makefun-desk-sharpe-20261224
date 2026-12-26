@@ -16,9 +16,12 @@ export function daylight(timeOfDay) {
   return { sun, darkness, golden };
 }
 
+let LIGHT = { sun: 1, darkness: 0, golden: 0 };
+
 export function drawScene(ctx, G, view) {
   const { camera } = G;
   const light = daylight(G.timeOfDay);
+  LIGHT = light;
   ctx.save();
   ctx.translate(view.w / 2, view.h / 2);
   ctx.scale(camera.zoom, camera.zoom);
@@ -35,6 +38,7 @@ export function drawScene(ctx, G, view) {
   drawRouteGuide(ctx, G);
   drawEntities(ctx, G, vis, light);
   drawParticles(ctx, G);
+  drawBirds(ctx, G, vis, light);
   ctx.restore();
 
   drawLighting(ctx, G, view, light);
@@ -55,7 +59,7 @@ function drawSea(ctx, G, vis, light) {
   ctx.fillStyle = grad;
   ctx.fillRect(vis.x0, vis.y0, vis.x1 - vis.x0, vis.y1 - vis.y0);
 
-  // Shallow halo around every island.
+  // Shallow halo and hand-charted depth contours around every island.
   for (const isle of ISLANDS) {
     traceOutline(ctx, islandOutline(isle, 1.09));
     ctx.fillStyle = `rgba(94,196,190,${0.20 - light.darkness * 0.1})`;
@@ -63,6 +67,25 @@ function drawSea(ctx, G, vis, light) {
     traceOutline(ctx, islandOutline(isle, 1.035));
     ctx.fillStyle = `rgba(150,224,205,${0.22 - light.darkness * 0.1})`;
     ctx.fill();
+    for (const [scale, alpha] of [[1.16, 0.16], [1.27, 0.10], [1.42, 0.06]]) {
+      traceOutline(ctx, islandOutline(isle, scale));
+      ctx.strokeStyle = `rgba(150,224,205,${alpha * (1 - light.darkness * 0.5)})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+    }
+    // Foam scallops breathing along the waterline.
+    const shore = islandOutline(isle, 1.012, 90);
+    ctx.strokeStyle = `rgba(240,255,250,${0.34 - light.darkness * 0.12})`;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < shore.length; i += 2) {
+      const a = shore[i], b = shore[(i + 1) % shore.length];
+      const pulse = 0.5 + 0.5 * Math.sin(G.t * 1.6 + i * 0.9 + isle.phase);
+      if (pulse < 0.35 || !inView(vis, a.x, a.y, 40)) continue;
+      ctx.globalAlpha = pulse;
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
   }
 
   // Drifting wave arcs and sun glitter, on a deterministic lattice.
@@ -79,12 +102,74 @@ function drawSea(ctx, G, vis, light) {
     ctx.arc(x, y + bob, 16 * s, Math.PI * 1.12, Math.PI * 1.72);
     ctx.stroke();
   }
-  if (light.golden > 0.05) { // glitter path under the low sun, west side
-    for (let i = 0; i < 90; i++) {
+  // Glitter path under the low sun (west) or the moon (east, silver).
+  const glitter = Math.max(light.golden, light.darkness > 0.55 ? 0.55 : 0);
+  if (glitter > 0.05) {
+    const moonlit = light.darkness > 0.55;
+    for (let i = 0; i < 150; i++) {
       const x = vis.x0 + ((i * 173.3 + Math.sin(G.t * 2 + i) * 30) % Math.max(1, vis.x1 - vis.x0));
       const y = vis.y0 + ((i * 291.7) % Math.max(1, vis.y1 - vis.y0));
-      ctx.fillStyle = `rgba(255,183,102,${0.16 * light.golden * (0.5 + 0.5 * Math.sin(G.t * 3 + i * 2.4))})`;
-      ctx.beginPath(); ctx.ellipse(x, y, 14, 2.6, 0, 0, 6.29); ctx.fill();
+      const tw = 0.5 + 0.5 * Math.sin(G.t * 3 + i * 2.4);
+      ctx.fillStyle = moonlit
+        ? `rgba(205,225,245,${0.13 * tw})`
+        : `rgba(255,183,102,${0.20 * light.golden * tw})`;
+      ctx.beginPath(); ctx.ellipse(x, y, 9 + 11 * tw, 2.4, 0, 0, 6.29); ctx.fill();
+    }
+  }
+  drawDistantSails(ctx, G, vis, light);
+}
+
+// Tiny sails on the horizon, endlessly crossing the bay.
+function drawDistantSails(ctx, G, vis, light) {
+  for (let i = 0; i < 4; i++) {
+    const dir = i % 2 ? -1 : 1;
+    const span = WORLD.w + 600;
+    const x = ((i * 1130 + G.t * 13 * dir) % span + span) % span - 300;
+    const y = 240 + i * 560 + Math.sin(G.t * 0.8 + i * 2) * 8;
+    if (!inView(vis, x, y, 90)) continue;
+    ctx.save();
+    ctx.translate(x, y); ctx.scale(dir, 1);
+    ctx.globalAlpha = 0.85 - light.darkness * 0.35;
+    ctx.fillStyle = 'rgba(240,255,250,0.35)';
+    ctx.beginPath(); ctx.ellipse(-16, 12, 42, 6, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#8a5a3b';
+    ctx.beginPath();
+    ctx.moveTo(-30, 4); ctx.lineTo(30, 4); ctx.lineTo(18, 13); ctx.lineTo(-18, 13);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = i % 2 ? '#fff3da' : '#ffe0c2';
+    ctx.beginPath();
+    ctx.moveTo(2, 2); ctx.lineTo(2, -52); ctx.quadraticCurveTo(30, -28, 26, 2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,243,218,0.8)';
+    ctx.beginPath();
+    ctx.moveTo(-3, 2); ctx.lineTo(-3, -40); ctx.quadraticCurveTo(-24, -20, -20, 2);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff8c42';
+    ctx.beginPath(); ctx.moveTo(2, -52); ctx.lineTo(18, -47); ctx.lineTo(2, -41); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}
+
+// A loose flock of gulls circling the thermals (silhouettes at dusk).
+function drawBirds(ctx, G, vis, light) {
+  if (light.darkness > 0.75) return;
+  ctx.strokeStyle = `rgba(34,48,60,${0.55 - light.darkness * 0.3})`;
+  ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+  for (let flock = 0; flock < 2; flock++) {
+    const cx = G.camera.x + Math.sin(G.t * 0.05 + flock * 2.6) * 780;
+    const cy = G.camera.y - 330 + flock * 240 + Math.cos(G.t * 0.07 + flock) * 90;
+    for (let i = 0; i < 7; i++) {
+      const bx = cx + (i - 3) * 44 + Math.sin(G.t * 0.9 + i) * 7;
+      const by = cy + Math.abs(i - 3) * 17 + Math.cos(G.t * 1.1 + i * 1.7) * 6;
+      if (!inView(vis, bx, by, 40)) continue;
+      const flap = Math.sin(G.t * 7 + i * 1.3 + flock) * 6;
+      const s = 0.8 + (i % 3) * 0.16;
+      ctx.beginPath();
+      ctx.moveTo(bx - 13 * s, by + flap);
+      ctx.quadraticCurveTo(bx - 5 * s, by - 5 * s, bx, by);
+      ctx.quadraticCurveTo(bx + 5 * s, by - 5 * s, bx + 13 * s, by + flap);
+      ctx.stroke();
     }
   }
 }
@@ -115,6 +200,25 @@ function drawIsland(ctx, isle, G, light) {
   ctx.lineWidth = 5;
   traceOutline(ctx, islandOutline(isle, 1.008));
   ctx.stroke();
+
+  // Warm cliff shade along the southern shore, beach speckle on the sand.
+  ctx.save();
+  traceOutline(ctx, islandOutline(isle, 1.0));
+  ctx.clip();
+  const cliff = ctx.createLinearGradient(isle.cx, isle.cy, isle.cx, isle.cy + isle.ry);
+  cliff.addColorStop(0.55, 'rgba(160,110,60,0)');
+  cliff.addColorStop(1, 'rgba(160,110,60,0.30)');
+  ctx.fillStyle = cliff;
+  ctx.fillRect(isle.cx - isle.rx, isle.cy - isle.ry, isle.rx * 2, isle.ry * 2);
+  const srng = makeRng(isle.phase * 777 | 0);
+  ctx.fillStyle = 'rgba(170,135,80,0.35)';
+  for (let i = 0; i < 90; i++) {
+    const a = srng() * 6.28, r = 0.94 + srng() * 0.05;
+    ctx.beginPath();
+    ctx.arc(isle.cx + Math.cos(a) * isle.rx * r, isle.cy + Math.sin(a) * isle.ry * r, 2.4, 0, 6.29);
+    ctx.fill();
+  }
+  ctx.restore();
 
   traceOutline(ctx, islandOutline(isle, 0.935));
   const grass = ctx.createRadialGradient(isle.cx - isle.rx * 0.3, isle.cy - isle.ry * 0.35, 80, isle.cx, isle.cy, Math.max(isle.rx, isle.ry));
@@ -275,6 +379,22 @@ function drawPickups(ctx, G, vis) {
     ctx.moveTo(0, -20); ctx.lineTo(11, 0); ctx.lineTo(0, 4); ctx.lineTo(-11, 0);
     ctx.closePath(); ctx.fill();
     ctx.restore();
+    // A faint pillar of light so shards whisper from afar, sparkles orbiting.
+    const pillar = ctx.createLinearGradient(shard.x, shard.y - 190, shard.x, shard.y);
+    pillar.addColorStop(0, 'rgba(255,180,90,0)');
+    pillar.addColorStop(1, `rgba(255,180,90,${0.16 + 0.07 * Math.sin(G.t * 2.6 + shard.x)})`);
+    ctx.fillStyle = pillar;
+    ctx.beginPath();
+    ctx.moveTo(shard.x - 7, shard.y); ctx.lineTo(shard.x - 20, shard.y - 190);
+    ctx.lineTo(shard.x + 20, shard.y - 190); ctx.lineTo(shard.x + 7, shard.y);
+    ctx.closePath(); ctx.fill();
+    for (let i = 0; i < 3; i++) {
+      const a = G.t * 2.4 + i * 2.09 + shard.x;
+      ctx.fillStyle = 'rgba(255,226,150,0.9)';
+      ctx.beginPath();
+      ctx.arc(shard.x + Math.cos(a) * 26, shard.y + bob + Math.sin(a) * 12, 2.6, 0, 6.29);
+      ctx.fill();
+    }
   }
 }
 
@@ -286,8 +406,15 @@ function drawRouteGuide(ctx, G) {
   const d = dist(p.x, p.y, target.x, target.y);
   if (d > 150) {
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,214,120,0.85)';
-    ctx.lineWidth = 5; ctx.lineCap = 'round';
+    ctx.lineCap = 'round';
+    const mx0 = (p.x + target.x) / 2, my0 = (p.y + target.y) / 2 - Math.min(240, d * 0.16);
+    ctx.strokeStyle = 'rgba(255,160,70,0.22)';
+    ctx.lineWidth = 13;
+    ctx.setLineDash([2, 26]); ctx.lineDashOffset = -G.t * 90;
+    ctx.beginPath(); ctx.moveTo(p.x, p.y);
+    ctx.quadraticCurveTo(mx0, my0, target.x, target.y); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,226,150,0.95)';
+    ctx.lineWidth = 5;
     ctx.setLineDash([2, 26]);
     ctx.lineDashOffset = -G.t * 90;
     ctx.beginPath();
@@ -349,8 +476,12 @@ function drawEntities(ctx, G, vis, light) {
 }
 
 function shadow(ctx, x, y, rx, ry, alpha = 0.22) {
-  ctx.fillStyle = `rgba(20,40,30,${alpha})`;
-  ctx.beginPath(); ctx.ellipse(x + rx * 0.35, y + ry * 0.5, rx, ry, 0, 0, 6.29); ctx.fill();
+  // Shadows stretch long and eastward as the sun drops.
+  const stretch = 1 + LIGHT.golden * 1.5;
+  ctx.fillStyle = `rgba(24,38,44,${alpha * (1 - LIGHT.darkness * 0.55)})`;
+  ctx.beginPath();
+  ctx.ellipse(x + rx * 0.35 * stretch, y + ry * 0.55, rx * stretch, ry, 0.12 * LIGHT.golden, 0, 6.29);
+  ctx.fill();
 }
 
 function drawTree(ctx, tree, t) {
@@ -368,6 +499,13 @@ function drawTree(ctx, tree, t) {
       ctx.lineTo(tree.x + w * s, tree.y + dy * s);
       ctx.lineTo(tree.x - w * s, tree.y + dy * s);
       ctx.closePath(); ctx.fill();
+      // Sunlit western edge of each tier.
+      ctx.strokeStyle = `rgba(190,230,170,${0.25 + LIGHT.golden * 0.35})`;
+      ctx.lineWidth = 2.6 * s; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(tree.x + sway * (i + 1) * 0.5, tree.y + (dy - 52) * s);
+      ctx.lineTo(tree.x - w * s, tree.y + dy * s);
+      ctx.stroke();
     });
   } else {
     const dark = tree.kind === 'blossom' ? P.blossomDark : P.leaf;
@@ -380,6 +518,25 @@ function drawTree(ctx, tree, t) {
     for (const [dx, dy, r] of blobs) {
       ctx.fillStyle = lightC;
       ctx.beginPath(); ctx.arc(tree.x + (dx - 7) * s + sway, tree.y + (dy - 8) * s, r * 0.68 * s, 0, 6.29); ctx.fill();
+    }
+    // Golden rim light on the sunward (north-west) edge of the canopy.
+    if (LIGHT.golden > 0.05 || LIGHT.darkness < 0.3) {
+      ctx.strokeStyle = `rgba(255,214,140,${0.16 + LIGHT.golden * 0.4})`;
+      ctx.lineWidth = 3.4 * s; ctx.lineCap = 'round';
+      for (const [dx, dy, r] of blobs.slice(0, 3)) {
+        ctx.beginPath();
+        ctx.arc(tree.x + dx * s + sway, tree.y + dy * s, r * s - 2, Math.PI * 0.95, Math.PI * 1.55);
+        ctx.stroke();
+      }
+    }
+    if (tree.kind === 'leaf') { // ember-fruit dots
+      ctx.fillStyle = 'rgba(255,157,92,0.9)';
+      const rng = makeRng(tree.seed * 313 | 0);
+      for (let i = 0; i < 6; i++) {
+        ctx.beginPath();
+        ctx.arc(tree.x + (rng() - 0.5) * 74 * s + sway, tree.y - (30 + rng() * 58) * s, 3 * s, 0, 6.29);
+        ctx.fill();
+      }
     }
     if (tree.kind === 'blossom') {
       ctx.fillStyle = 'rgba(255,240,245,0.9)';
@@ -472,6 +629,15 @@ function drawBuilding(ctx, b, G, light) {
   ctx.fillStyle = P.gold;
   ctx.beginPath(); ctx.arc(x + 7, y + h * 0.34 - 22, 3, 0, 6.29); ctx.fill();
   const lit = light.darkness > 0.18;
+  if (lit) { // warm light spilling from the windows onto the ground
+    for (const wx of [x - w * 0.32, x + w * 0.32]) {
+      const pool = ctx.createRadialGradient(wx, y + h * 0.4, 4, wx, y + h * 0.4, w * 0.55);
+      pool.addColorStop(0, `rgba(255,205,120,${0.22 * light.darkness + 0.05})`);
+      pool.addColorStop(1, 'rgba(255,205,120,0)');
+      ctx.fillStyle = pool;
+      ctx.beginPath(); ctx.ellipse(wx, y + h * 0.4, w * 0.55, h * 0.3, 0, 0, 6.29); ctx.fill();
+    }
+  }
   for (const wx of [x - w * 0.32, x + w * 0.32]) {
     ctx.fillStyle = lit ? '#ffd98a' : '#bfe0ea';
     ctx.beginPath(); ctx.roundRect(wx - 12, y - wallH * 0.55, 24, 28, 4); ctx.fill();
@@ -480,7 +646,26 @@ function drawBuilding(ctx, b, G, light) {
     ctx.moveTo(wx, y - wallH * 0.55); ctx.lineTo(wx, y - wallH * 0.55 + 28);
     ctx.moveTo(wx - 12, y - wallH * 0.55 + 14); ctx.lineTo(wx + 12, y - wallH * 0.55 + 14);
     ctx.stroke();
+    // Flower box under the sill.
+    ctx.fillStyle = P.woodDark;
+    ctx.fillRect(wx - 14, y - wallH * 0.55 + 29, 28, 7);
+    for (let i = 0; i < 4; i++) {
+      ctx.fillStyle = ['#f2a7bb', '#ff9d76', '#f6e27a', '#e07f9d'][(i + (x | 0)) % 4];
+      ctx.beginPath(); ctx.arc(wx - 10 + i * 7, y - wallH * 0.55 + 28, 3.4, 0, 6.29); ctx.fill();
+    }
   }
+  // Ridge highlight and a lantern swinging by the door.
+  ctx.strokeStyle = `rgba(255,240,210,${0.35 + light.golden * 0.4})`;
+  ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - w * 0.16, roofTop); ctx.lineTo(x + w * 0.30, roofTop + h * 0.10);
+  ctx.stroke();
+  const dlx = x + 24, dly = y + h * 0.34 - 40 + Math.sin(G.t * 2.2 + x) * 2;
+  ctx.strokeStyle = P.woodDark; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.moveTo(x + 14, y + h * 0.34 - 52); ctx.lineTo(dlx, dly - 9); ctx.stroke();
+  ctx.fillStyle = lit ? '#ffd98a' : '#e8dcc0';
+  ctx.beginPath(); ctx.roundRect(dlx - 6, dly - 8, 12, 16, 4); ctx.fill();
+  ctx.strokeStyle = '#8a6d3b'; ctx.stroke();
   if (b.kind === 'inn') { // hanging sign
     ctx.strokeStyle = P.woodDark; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(x + w / 2, y - wallH + 16); ctx.lineTo(x + w / 2 + 30, y - wallH + 16); ctx.stroke();
@@ -914,6 +1099,19 @@ function drawBoat(ctx, x, y, facing, hull, sail, t, isPlayerBoat) {
 
 function drawPlayer(ctx, G) {
   const p = G.player;
+  // Wind streaks when the courier is flying.
+  const spd = Math.hypot(p.vx, p.vy);
+  if (spd > 300) {
+    ctx.strokeStyle = `rgba(255,247,230,${Math.min(0.5, (spd - 300) / 700)})`;
+    ctx.lineWidth = 3; ctx.lineCap = 'round';
+    const ux = p.vx / spd, uy = p.vy / spd;
+    for (let i = 0; i < 5; i++) {
+      const off = (i - 2) * 17 + Math.sin(G.t * 23 + i * 2.4) * 5;
+      const sx = p.x - ux * 46 - uy * off, sy = p.y - 26 - uy * 46 + ux * off;
+      ctx.beginPath(); ctx.moveTo(sx, sy);
+      ctx.lineTo(sx - ux * (44 + i * 9), sy - uy * (44 + i * 9)); ctx.stroke();
+    }
+  }
   ctx.strokeStyle = `rgba(255,196,100,${0.55 + 0.25 * Math.sin(G.t * 4)})`;
   ctx.lineWidth = 3.5;
   ctx.beginPath();
@@ -1005,8 +1203,13 @@ function drawParticles(ctx, G) {
       const fx = G.camera.x + Math.sin(i * 37.7 + G.t * 0.31) * 720;
       const fy = G.camera.y + Math.cos(i * 53.3 + G.t * 0.23) * 430 + Math.sin(G.t * 1.7 + i) * 16;
       const tw = 0.5 + 0.5 * Math.sin(G.t * 2.6 + i * 2.1);
-      ctx.fillStyle = `rgba(255,232,150,${0.75 * darkness * tw})`;
-      ctx.beginPath(); ctx.arc(fx, fy, 3, 0, 6.29); ctx.fill();
+      const halo = ctx.createRadialGradient(fx, fy, 0.5, fx, fy, 13);
+      halo.addColorStop(0, `rgba(255,232,150,${0.5 * darkness * tw})`);
+      halo.addColorStop(1, 'rgba(255,232,150,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(fx, fy, 13, 0, 6.29); ctx.fill();
+      ctx.fillStyle = `rgba(255,244,190,${0.9 * darkness * tw})`;
+      ctx.beginPath(); ctx.arc(fx, fy, 2.6, 0, 6.29); ctx.fill();
     }
   }
   // Drifting cloud shadows.
@@ -1027,8 +1230,27 @@ function drawLighting(ctx, G, view, light) {
     y: (y - camera.y) * camera.zoom + view.h / 2,
   });
 
-  // Golden-hour wash from the west.
+  // Golden-hour wash from the west, with soft god-ray shafts.
   if (light.golden > 0.03) {
+    const sunGlow = ctx.createRadialGradient(view.w * 0.06, -40, 10, view.w * 0.06, -40, view.w * 0.62);
+    sunGlow.addColorStop(0, `rgba(255,196,110,${0.42 * light.golden})`);
+    sunGlow.addColorStop(1, 'rgba(255,196,110,0)');
+    ctx.fillStyle = sunGlow;
+    ctx.fillRect(0, 0, view.w, view.h);
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 4; i++) {
+      const rx = view.w * (0.08 + i * 0.17) + Math.sin(G.t * 0.16 + i) * 26;
+      const ray = ctx.createLinearGradient(rx, 0, rx + view.w * 0.34, view.h);
+      ray.addColorStop(0, `rgba(255,205,130,${0.10 * light.golden})`);
+      ray.addColorStop(1, 'rgba(255,205,130,0)');
+      ctx.fillStyle = ray;
+      ctx.beginPath();
+      ctx.moveTo(rx, -20); ctx.lineTo(rx + 74, -20);
+      ctx.lineTo(rx + view.w * 0.34 + 150, view.h + 20); ctx.lineTo(rx + view.w * 0.34, view.h + 20);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
     const grad = ctx.createLinearGradient(0, 0, view.w, view.h * 0.7);
     grad.addColorStop(0, `rgba(255,150,70,${0.20 * light.golden})`);
     grad.addColorStop(0.55, `rgba(255,180,100,${0.07 * light.golden})`);
@@ -1046,13 +1268,39 @@ function drawLighting(ctx, G, view, light) {
         const tw = 0.45 + 0.55 * Math.sin(G.t * 1.8 + i * 2.7) ** 2;
         ctx.fillStyle = `rgba(255,248,220,${0.8 * light.darkness * tw})`;
         ctx.beginPath(); ctx.arc(sx, sy, i % 9 === 0 ? 2.1 : 1.25, 0, 6.29); ctx.fill();
+        if (i % 23 === 0) { // four-point sparkle on the brightest stars
+          ctx.strokeStyle = `rgba(255,248,220,${0.55 * light.darkness * tw})`;
+          ctx.lineWidth = 1.4;
+          const r = 7 * tw + 3;
+          ctx.beginPath();
+          ctx.moveTo(sx - r, sy); ctx.lineTo(sx + r, sy);
+          ctx.moveTo(sx, sy - r); ctx.lineTo(sx, sy + r);
+          ctx.stroke();
+        }
       }
-      // A crescent moon in the north-east sky.
-      const mx = view.w * 0.765, my = view.h * 0.14;
-      ctx.fillStyle = `rgba(255,244,205,${0.92 * light.darkness})`;
-      ctx.beginPath(); ctx.arc(mx, my, 26, 0, 6.29); ctx.fill();
-      ctx.fillStyle = `rgba(16,30,58,${0.95 * light.darkness})`;
-      ctx.beginPath(); ctx.arc(mx + 13, my - 7, 22, 0, 6.29); ctx.fill();
+      // A crescent moon with a halo in the north-east sky.
+      const mx = view.w * 0.745, my = view.h * 0.145;
+      const halo = ctx.createRadialGradient(mx, my, 8, mx, my, 96);
+      halo.addColorStop(0, `rgba(255,244,205,${0.30 * light.darkness})`);
+      halo.addColorStop(1, 'rgba(255,244,205,0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(mx, my, 96, 0, 6.29); ctx.fill();
+      ctx.fillStyle = `rgba(255,244,205,${0.95 * light.darkness})`;
+      ctx.beginPath();
+      ctx.arc(mx, my, 25, Math.PI * 0.32, Math.PI * 1.68);
+      ctx.arc(mx + 13, my - 3, 20.5, Math.PI * 1.62, Math.PI * 0.38, true);
+      ctx.closePath(); ctx.fill();
+      // A shooting star every so often, for wish-makers.
+      const cycle = G.t % 17;
+      if (cycle < 1.1) {
+        const k = cycle / 1.1;
+        const sx = view.w * (0.78 - k * 0.34), sy = view.h * (0.08 + k * 0.20);
+        const tail = ctx.createLinearGradient(sx, sy, sx + 130, sy - 76);
+        tail.addColorStop(0, `rgba(255,250,225,${0.9 * Math.sin(k * Math.PI) * light.darkness})`);
+        tail.addColorStop(1, 'rgba(255,250,225,0)');
+        ctx.strokeStyle = tail; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 130, sy - 76); ctx.stroke();
+      }
     }
   }
 
@@ -1069,7 +1317,36 @@ function drawLighting(ctx, G, view, light) {
     ctx.beginPath(); ctx.arc(s.x, s.y, r * camera.zoom, 0, 6.29); ctx.fill();
   };
   const lampAlpha = 0.12 + light.darkness * 0.5 + light.golden * 0.18;
-  for (const lamp of LAMPS) glowAt(lamp.x, lamp.y - 40, 88, 'rgba(255,196,100,A)', lampAlpha);
+  for (const lamp of LAMPS) {
+    glowAt(lamp.x, lamp.y - 40, 88, 'rgba(255,196,100,A)', lampAlpha);
+    // Shimmering reflection streak beneath each lamp.
+    const s = toScreen(lamp.x, lamp.y + 26);
+    if (s.x > -60 && s.x < view.w + 60 && s.y > 0 && s.y < view.h + 60) {
+      ctx.fillStyle = `rgba(255,205,130,${0.10 * lampAlpha * (0.7 + 0.3 * Math.sin(G.t * 3 + lamp.x))})`;
+      ctx.beginPath();
+      ctx.ellipse(s.x, s.y, 26 * camera.zoom, 7 * camera.zoom, 0, 0, 6.29);
+      ctx.fill();
+    }
+  }
+  // The courier's light cone: motorcycle headlamp, or lantern toward the aim.
+  const coneAlpha = light.darkness * 0.27 + light.golden * 0.08;
+  if (coneAlpha > 0.03 && G.screen !== 'title') {
+    const p = G.player;
+    const ang = p.mode === 'bike' ? p.facing : G.aimAngle;
+    const len = (p.mode === 'bike' ? 430 : 300) * camera.zoom;
+    const spread = p.mode === 'bike' ? 0.30 : 0.42;
+    const s = toScreen(p.x, p.y - 24);
+    const ex = s.x + Math.cos(ang) * len, ey = s.y + Math.sin(ang) * len * 0.82;
+    const grad = ctx.createLinearGradient(s.x, s.y, ex, ey);
+    grad.addColorStop(0, `rgba(255,226,160,${coneAlpha})`);
+    grad.addColorStop(1, 'rgba(255,226,160,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(s.x, s.y);
+    ctx.lineTo(s.x + Math.cos(ang - spread) * len, s.y + Math.sin(ang - spread) * len * 0.82);
+    ctx.quadraticCurveTo(ex, ey, s.x + Math.cos(ang + spread) * len, s.y + Math.sin(ang + spread) * len * 0.82);
+    ctx.closePath(); ctx.fill();
+  }
   if (G._lanternPos) glowAt(G._lanternPos.x, G._lanternPos.y, 150, 'rgba(255,205,120,A)', 0.16 + light.darkness * 0.42);
   for (const shard of G.quests.shards) if (!shard.taken) glowAt(shard.x, shard.y, 60, 'rgba(255,160,70,A)', 0.28);
 
@@ -1097,7 +1374,7 @@ function drawLighting(ctx, G, view, light) {
   // Vignette to seat the scene.
   const vig = ctx.createRadialGradient(view.w / 2, view.h / 2, Math.min(view.w, view.h) * 0.52, view.w / 2, view.h / 2, Math.max(view.w, view.h) * 0.78);
   vig.addColorStop(0, 'rgba(10,20,34,0)');
-  vig.addColorStop(1, 'rgba(10,20,34,0.30)');
+  vig.addColorStop(1, 'rgba(10,20,34,0.36)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, view.w, view.h);
 }

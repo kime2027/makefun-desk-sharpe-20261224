@@ -10,10 +10,22 @@ const PAPER = '#fff7e6';
 const GOLD = '#ffd98a';
 
 function panel(ctx, x, y, w, h, r = 16) {
-  ctx.fillStyle = INK;
+  // Soft drop shadow, deep-ink gradient, gold hairline, top sheen.
+  ctx.save();
+  ctx.shadowColor = 'rgba(6,14,24,0.45)';
+  ctx.shadowBlur = 16; ctx.shadowOffsetY = 5;
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, 'rgba(30,46,62,0.86)');
+  grad.addColorStop(1, 'rgba(16,28,42,0.84)');
+  ctx.fillStyle = grad;
   roundedRect(ctx, x, y, w, h, r); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,217,138,0.45)'; ctx.lineWidth = 1.6;
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(255,217,138,0.5)'; ctx.lineWidth = 1.6;
   roundedRect(ctx, x, y, w, h, r); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y + 1.5); ctx.lineTo(x + w - r, y + 1.5);
+  ctx.stroke();
 }
 
 function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
@@ -46,9 +58,19 @@ function drawQuestCard(ctx, G) {
   const h = q ? 134 : 84;
   panel(ctx, x, y, w, h, 18);
   // Wax-seal quest icon.
-  ctx.fillStyle = '#ff8c42';
+  const seal = ctx.createRadialGradient(x + 30, y + 30, 3, x + 38, y + 38, 24);
+  seal.addColorStop(0, '#ffb347'); seal.addColorStop(1, '#e06a2e');
+  ctx.fillStyle = seal;
   ctx.beginPath(); ctx.arc(x + 38, y + 38, 22, 0, 6.29); ctx.fill();
   ctx.strokeStyle = PAPER; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,247,230,0.55)'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.arc(x + 38, y + 38, 17.5, 0, 6.29); ctx.stroke();
+  // Delivery progress pips under the seal.
+  for (let i = 0; i < QUEST_CHAIN.length; i++) {
+    ctx.fillStyle = i < G.quests.delivered ? '#f4c542'
+      : i === G.quests.index && q ? '#ff8c42' : 'rgba(255,247,230,0.28)';
+    ctx.beginPath(); ctx.arc(x + w - 22 - (QUEST_CHAIN.length - 1 - i) * 15, y + 24, i === G.quests.index && q ? 5 : 4, 0, 6.29); ctx.fill();
+  }
   ctx.fillStyle = PAPER;
   ctx.font = 'bold 24px Georgia, serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -161,7 +183,7 @@ function drawOffscreenArrow(ctx, G, view) {
   const sy = (G.questTarget.y - camera.y) * camera.zoom + view.h / 2;
   if (sx > 60 && sx < view.w - 60 && sy > 60 && sy < view.h - 60) return;
   const ang = Math.atan2(sy - view.h / 2, sx - view.w / 2);
-  const ex = clamp(sx, 74, view.w - 74), ey = clamp(sy, 120, view.h - 120);
+  const ex = clamp(sx, 74, view.w - 74), ey = clamp(sy, 120, view.h - 190);
   ctx.save();
   ctx.translate(ex, ey); ctx.rotate(ang);
   ctx.fillStyle = '#ff8c42';
@@ -197,10 +219,17 @@ function drawDialogue(ctx, G, view) {
   const w = Math.min(640, view.w - 80);
   const x = view.w / 2 - w / 2, y = view.h - 216;
   panel(ctx, x, y, w, 78, 18);
-  ctx.fillStyle = GOLD;
-  ctx.font = 'bold 16px Georgia, serif';
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.fillText(G.dialogue.name, x + 24, y + 22);
+  ctx.fillStyle = 'rgba(255,217,138,0.20)';
+  ctx.font = 'bold 64px Georgia, serif';
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  ctx.fillText('”', x + w - 16, y + 34);
+  ctx.font = 'bold 15px Georgia, serif';
+  const nameW = ctx.measureText(G.dialogue.name).width + 26;
+  ctx.fillStyle = 'rgba(255,140,66,0.9)';
+  roundedRect(ctx, x + 18, y + 10, nameW, 24, 12); ctx.fill();
+  ctx.fillStyle = PAPER;
+  ctx.textAlign = 'left';
+  ctx.fillText(G.dialogue.name, x + 31, y + 23);
   ctx.fillStyle = PAPER;
   ctx.font = 'italic 18px Georgia, serif';
   wrapText(ctx, `“${G.dialogue.line}”`, x + 24, y + 50, w - 48, 22);
@@ -215,6 +244,9 @@ function drawToasts(ctx, G, view) {
     const x = view.w / 2 - w / 2, y = 158 + i * 54;
     ctx.globalAlpha = a;
     panel(ctx, x, y, w, 44, 22);
+    ctx.fillStyle = '#f4c542';
+    ctx.beginPath(); ctx.arc(x + 20, y + 22, 4, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(x + w - 20, y + 22, 4, 0, 6.29); ctx.fill();
     ctx.fillStyle = toast.color || PAPER;
     ctx.fillText(toast.text, view.w / 2, y + 23);
     ctx.globalAlpha = 1;
@@ -240,6 +272,13 @@ export function drawTitle(ctx, G, view) {
   ctx.font = 'italic 30px Georgia, serif';
   ctx.fillStyle = '#ffd98a';
   ctx.fillText('— Courier of the Dusk —', view.w / 2, view.h * 0.16 + 122);
+  ctx.strokeStyle = 'rgba(255,217,138,0.75)'; ctx.lineWidth = 1.6;
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(view.w / 2 + dir * 196, view.h * 0.16 + 140);
+    ctx.lineTo(view.w / 2 + dir * 330, view.h * 0.16 + 140);
+    ctx.stroke();
+  }
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   ctx.font = '19px Georgia, serif';
   ctx.fillStyle = 'rgba(255,247,230,0.95)';
@@ -300,6 +339,13 @@ export function drawComplete(ctx, G, view) {
   ctx.fillStyle = PAPER;
   ctx.font = 'bold 46px Georgia, serif';
   ctx.fillText('Route Complete!', view.w / 2, y + 102);
+  // Star rating: shards and a swift route earn the third star.
+  const stars = 1 + (shardsFound(G.quests) >= 6 ? 1 : 0) + (shardsFound(G.quests) >= 12 || G.elapsed < 420 ? 1 : 0);
+  ctx.font = '34px Georgia, serif';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillStyle = i < stars ? '#f4c542' : 'rgba(255,247,230,0.25)';
+    ctx.fillText('★', view.w / 2 + (i - 1) * 46, y + 138);
+  }
   ctx.font = '19px Georgia, serif';
   ctx.fillStyle = 'rgba(255,247,230,0.94)';
   const mins = Math.floor(G.elapsed / 60), secs = Math.floor(G.elapsed % 60);
@@ -313,5 +359,5 @@ export function drawComplete(ctx, G, view) {
     'Press Enter to keep exploring the isles,',
     'or R to ride the route again from dawn.',
   ];
-  lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 152 + i * 29));
+  lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 176 + i * 27));
 }

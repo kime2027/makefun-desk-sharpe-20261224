@@ -56,6 +56,9 @@ function freshState() {
     finaleTimer: 0,
     shotMode: false,
     petalTimer: 0,
+    fireworkTimer: 0,
+    shardHintTimer: 0,
+    chimeTimer: 9,
   };
   G.refreshQuestTarget = () => { G.questTarget = questTarget(G.quests); };
   G.refreshQuestTarget();
@@ -146,7 +149,7 @@ function interact() {
       burstConfetti(G, p.x, p.y - 30, 26);
     } else if (event.type === 'finale') {
       G.lampLit = true;
-      G.finaleTimer = 2.8;
+      G.finaleTimer = 4.6; G.fireworkTimer = 0.1;
       toast('✦  The Duskfall lamp is lit!', '#ffd98a');
       G.dialogue = { name: 'Wren the Keeper', line: event.message, life: 6 };
       sfx.bell(); sfx.fanfare();
@@ -161,6 +164,7 @@ function interact() {
         line: event.message, life: 6 };
       sfx.deliver();
       burstConfetti(G, p.x, p.y - 36, 90);
+      G.particles.push({ kind: 'floatText', text: `+${event.reward} coins`, x: p.x, y: p.y - 96, vx: 0, vy: 0, rot: 0, vr: 0, life: 1.6, maxLife: 1.6, size: 20 });
     }
     return;
   }
@@ -177,7 +181,9 @@ function interact() {
   }
   const near = nearestVillager();
   if (near) {
-    G.dialogue = { name: near.v.name, line: near.v.line, life: 6 };
+    const pool = [near.v.line, ...(near.v.lines || [])];
+    near.v.chatCount = (near.v.chatCount || 0) + 1;
+    G.dialogue = { name: near.v.name, line: pool[(near.v.chatCount - 1) % pool.length], life: 6 };
     near.v.facing = Math.atan2(p.y - near.v.y, p.x - near.v.x);
     sfx.ui();
   }
@@ -196,6 +202,26 @@ function spawnAmbientPetals(dt) {
     rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 2.6,
     life: 7, maxLife: 7, size: 5,
   });
+}
+
+// Finale fireworks over the lighthouse: a rising shell, then a coloured burst.
+function launchFirework() {
+  const colors = ['#ff8c42', '#f4c542', '#f2a7bb', '#7ec8d8', '#b7e39a', '#fff3da'];
+  const cx = 470 + (Math.random() - 0.5) * 560;
+  const cy = 40 + Math.random() * 170;
+  const color = colors[Math.floor(Math.random() * colors.length)];
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2 + Math.random() * 0.15;
+    const speed = 130 + Math.random() * 190;
+    G.particles.push({
+      kind: 'confetti', x: cx, y: cy,
+      vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
+      rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 8,
+      life: 1.3 + Math.random() * 0.9, maxLife: 2.2, size: 6, color,
+    });
+  }
+  G.particles.push({ kind: 'ring', x: cx, y: cy, vx: 0, vy: 0, rot: 0, vr: 0, life: 0.8, maxLife: 0.8, size: 240 });
+  sfx.firework();
 }
 
 function updateParticles(dt) {
@@ -243,6 +269,8 @@ function update(dt) {
     return;
   }
   if (G.screen === 'complete') {
+    G.fireworkTimer -= dt;
+    if (G.fireworkTimer <= 0) { G.fireworkTimer = 0.9; launchFirework(); }
     updateParticles(dt);
     spawnAmbientPetals(dt);
     if (tapped('Enter')) { G.screen = 'playing'; toast('Free roam — the isles are yours, courier.'); }
@@ -286,6 +314,24 @@ function update(dt) {
     }
   }
 
+  // An ember shard whispers when one is near: sparkles and a soft ping.
+  G.shardHintTimer -= dt;
+  const nearShard = G.quests.shards.find(sh => !sh.taken && dist(p.x, p.y, sh.x, sh.y) < 300);
+  if (nearShard && G.shardHintTimer <= 0) {
+    G.shardHintTimer = 2.6;
+    sfx.hint();
+    for (let i = 0; i < 8; i++)
+      G.particles.push({ kind: 'spark', x: nearShard.x + (Math.random() - 0.5) * 70, y: nearShard.y + (Math.random() - 0.5) * 50, vx: 0, vy: -26, rot: 0, vr: 0, life: 0.9, maxLife: 0.9, size: 3.4 });
+  }
+  // Occasional wind-chime from some porch, day or dusk.
+  G.chimeTimer -= dt;
+  if (G.chimeTimer <= 0) { G.chimeTimer = 11 + Math.random() * 14; sfx.chime(); }
+  if (G.waypoint && dist(p.x, p.y, G.waypoint.x, G.waypoint.y) < 60) {
+    G.waypoint = null;
+    toast('✦  Waypoint reached.');
+    sfx.pickup();
+  }
+
   updateVillagers(dt);
   updatePrompt();
   if (G.dialogue) { G.dialogue.life -= dt; if (G.dialogue.life <= 0) G.dialogue = null; }
@@ -316,6 +362,12 @@ function update(dt) {
   if (G.finaleTimer > 0) {
     G.finaleTimer -= dt;
     G.timeOfDay = lerp(G.timeOfDay, 0.93, dt * 0.5); // night falls for the finale
+    G.fireworkTimer -= dt;
+    if (G.fireworkTimer <= 0) { G.fireworkTimer = 0.42; launchFirework(); }
+    // Slow cinematic pull-back so the beam and fireworks fill the frame.
+    G.camera.x = lerp(G.camera.x, 620, dt * 0.8);
+    G.camera.y = lerp(G.camera.y, 430, dt * 0.8);
+    G.camera.zoom = lerp(G.camera.zoom, 0.58, dt * 0.8);
     if (G.finaleTimer <= 0) { G.screen = 'complete'; setEngine(false, 0); }
   }
 }
