@@ -152,22 +152,22 @@ export const MOORED_BOATS = [
 export const VILLAGERS = [
   { id: 'mira',  name: 'Mira the Baker',    x: 1470, y: 1160, coat: '#e07f9d', hat: '#fff3da',
     line: 'Warm rolls, courier! The road east smells of wheat by noon.',
-    lines: ['Mind the gulls at Port Saffron — they steal hats, not rolls. Mostly.', 'Twelve ember shards hide around the isles. I found one by the shrine steps once.'] },
+    lines: ['Mind the gulls at Port Saffron — they steal hats, not rolls. Mostly.', 'Twelve ember shards hide around the isles — pieces of the old lamp, they say. Bring them home, courier.', 'Your mother loved my saffron rolls. I bake them at dusk, just in case the road remembers her.'] },
   { id: 'tomas', name: 'Tomas the Fisher',  x: 880,  y: 2110, coat: '#3f6d8e', hat: '#f4c542',
     line: 'Tide is kind today. Your boat is fuelled and waiting, friend.',
-    lines: ['Sail the bays to cut corners the roads cannot.', 'Something glitters under the lighthouse rocks at low tide.'] },
+    lines: ['Sail the bays to cut corners the roads cannot.', 'Something glitters under the lighthouse rocks at low tide.', 'Shadow crabs nest on my shore since the dark came. Swing your lantern at them, J — they scatter like startled gulls.'] },
   { id: 'wren',  name: 'Wren the Keeper',   x: 540,  y: 470,  coat: '#c65b3f', hat: '#22303c',
     line: 'When the lamp burns, every sailor in Emberfall finds home.',
-    lines: ['Forty years I have kept this light. Tonight, you carry it.', 'Watch the beam sweep the water — that is Emberfall breathing.'] },
+    lines: ['Forty years I have kept this light. Tonight, you carry it.', 'Watch the beam sweep the water — that is Emberfall breathing.', 'I kept her scarf folded for ten years. It looks better flying behind you, child.'] },
   { id: 'pavel', name: 'Pavel the Miller',  x: 3000, y: 580,  coat: '#7a9a4d', hat: '#e8dcc0',
     line: 'Wind is up! The sails sing and the flour flies.',
-    lines: ['The east field ripens first. Best view on Wheatwind Isle.', 'A shard glows somewhere in my wheat. Help yourself, courier.'] },
+    lines: ['The east field ripens first. Best view on Wheatwind Isle.', 'A shard glows somewhere in my wheat. Help yourself, courier.', 'Dusk wolves prowl my pinewood now. Dodge with K when they lunge, and mind your hearts.'] },
   { id: 'suki',  name: 'Suki the Shrinekeeper', x: 2960, y: 1870, coat: '#7a4a6d', hat: '#f2a7bb',
     line: 'Ring the bell at dusk and make a wish, courier.',
-    lines: ['Petals fall here even in winter. The shrine remembers spring.', 'Suki\'s wish? That the lamp burns again before the comet passes.'] },
+    lines: ['Petals fall here even in winter. The shrine remembers spring.', 'Suki\'s wish? That the lamp burns again before the comet passes.', 'Gloom wisps drift in my marsh. They were shrine lanterns once, before the dark taught them to bite.'] },
   { id: 'odo',   name: 'Odo the Astronomer', x: 1210, y: 800, coat: '#35507a', hat: '#22303c',
     line: 'Tonight the Ember Comet crosses the lighthouse beam.',
-    lines: ['My telescope saw a shard fall near the observatory rocks.', 'Stars are just lanterns somebody hung too high, courier.'] },
+    lines: ['My telescope saw a shard fall near the observatory rocks.', 'Stars are just lanterns somebody hung too high, courier.', 'I charted every dusk your mother was gone. Tonight the chart finally ends.'] },
   { id: 'fenn',  name: 'Fenn the Farmer',   x: 2100, y: 1330, coat: '#b5793a', hat: '#e8c85a',
     line: 'Mind the hay bales on the east road, they roll when bored.',
     lines: ['Coins spill from every cart on these roads. Pick them up!', 'Boost on the straights, courier. The bends bite.'] },
@@ -212,7 +212,7 @@ export const ROCKS = scatter(4242, 90, (x, y, rng) => {
   return { x, y, s: 0.5 + rng() * 1.1, seed: rng() * 10 };
 });
 
-export const FLOWERS = scatter(777, 520, (x, y, rng) => {
+export const FLOWERS = scatter(777, 1150, (x, y, rng) => {
   if (!isDeepLand(x, y) || roadDistance(x, y) < 46) return null;
   const hues = ['#f6e27a', '#f2a7bb', '#ffffff', '#ff9d76', '#c3a6e8'];
   return { x, y, c: hues[Math.floor(rng() * hues.length)], s: 0.7 + rng() * 0.8 };

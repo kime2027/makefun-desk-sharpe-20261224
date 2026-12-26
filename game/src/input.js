@@ -10,6 +10,7 @@ export const input = {
 const GAME_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'KeyE', 'KeyM', 'KeyP', 'Space', 'Enter', 'Escape', 'KeyR',
+  'KeyJ', 'KeyK', 'KeyL', 'KeyF', 'KeyG', 'KeyB', 'Equal', 'Minus', 'NumpadAdd', 'NumpadSubtract',
 ]);
 
 export function attachInput(canvas) {

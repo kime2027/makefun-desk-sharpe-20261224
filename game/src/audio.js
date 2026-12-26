@@ -97,6 +97,14 @@ export const sfx = {
     for (let i = 0; i < 6; i++) noiseBurst({ dur: 0.06, gain: 0.05, freq: 3200, delay: 0.18 + i * 0.09 }); },
   chime()  { const notes = [1046, 1174, 1318, 1568]; tone(notes[Math.floor(Math.random() * notes.length)], { dur: 0.9, gain: 0.035 }); },
   hint()   { tone(1568, { dur: 0.5, gain: 0.045 }); tone(2093, { dur: 0.7, gain: 0.03, delay: 0.12 }); },
+  swing()  { noiseBurst({ dur: 0.16, gain: 0.09, freq: 2400 }); tone(880, { dur: 0.14, gain: 0.05, slide: -420 }); },
+  hit()    { tone(220, { type: 'triangle', dur: 0.16, gain: 0.14, slide: -110 }); noiseBurst({ dur: 0.12, gain: 0.1, freq: 1100 }); },
+  scatter(){ [1568, 1174, 880, 1318].forEach((f, i) => tone(f, { dur: 0.4, gain: 0.09, delay: i * 0.06 })); },
+  hurt()   { tone(330, { type: 'square', dur: 0.2, gain: 0.08, slide: -160 }); },
+  dodge()  { noiseBurst({ dur: 0.22, gain: 0.07, freq: 1600 }); },
+  levelup(){ [659, 880, 1108, 1318, 1760].forEach((f, i) => tone(f, { type: 'triangle', dur: 0.55, gain: 0.12, delay: i * 0.09 })); },
+  heart()  { tone(784, { type: 'triangle', dur: 0.25, gain: 0.11 }); tone(1174, { type: 'triangle', dur: 0.4, gain: 0.1, delay: 0.1 }); },
+  story()  { tone(523, { dur: 1.1, gain: 0.07 }); tone(784, { dur: 1.3, gain: 0.05, delay: 0.18 }); },
 };
 
 // Motorcycle / boat engine: a sawtooth hum whose pitch tracks speed.

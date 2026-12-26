@@ -120,8 +120,11 @@ function drawChart(ctx, G, x, y, w, h, detailed) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText('★', tx, ty + 1);
   }
-  // Landmarks.
+  // Fog of exploration: unexplored chart stays under soft cloud.
+  drawFog(ctx, G, x, y, w, h, px, py, detailed);
+  // Landmarks (only once the courier has been near).
   for (const lm of Object.values(LANDMARKS)) {
+    if (!isExplored(G, lm.x, lm.y)) continue;
     const lx = px(lm.x), ly = py(lm.y);
     ctx.fillStyle = '#fff7e6';
     ctx.beginPath(); ctx.arc(lx, ly, detailed ? 10 : 5.5, 0, 6.29); ctx.fill();
@@ -249,4 +252,42 @@ export function drawBigMap(ctx, G, view) {
     ? `★  ${G.questTarget.name}   ·   orange dot: you   ·   dashed line: your route   ·   M / Esc to close`
     : 'Orange dot: you   ·   M / Esc to close';
   ctx.fillText(legend, view.w / 2, y + h + 24);
+}
+
+// ---- Fog of exploration ---------------------------------------------------------
+const FOG_CELL = 120;
+export function isExplored(G, wx, wy) {
+  if (!G.explored || G.explored.size === 0) return true;
+  return G.explored.has(`${Math.floor(wx / FOG_CELL)},${Math.floor(wy / FOG_CELL)}`);
+}
+export function explorationPercent(G) {
+  if (!G.explored) return 100;
+  const total = Math.ceil(WORLD.w / FOG_CELL) * Math.ceil(WORLD.h / FOG_CELL);
+  return Math.min(100, Math.round((G.explored.size / total) * 100));
+}
+function drawFog(ctx, G, x, y, w, h, px, py, detailed) {
+  if (!G.explored || G.explored.size === 0) return;
+  const cw = FOG_CELL * (w / WORLD.w), ch = FOG_CELL * (h / WORLD.h);
+  for (let cx = 0; cx < Math.ceil(WORLD.w / FOG_CELL); cx++) {
+    for (let cy = 0; cy < Math.ceil(WORLD.h / FOG_CELL); cy++) {
+      if (G.explored.has(`${cx},${cy}`)) continue;
+      const fx = x + cx * cw, fy = y + cy * ch;
+      // Parchment cloud: layered soft ellipses, deterministic per cell.
+      const seed = Math.sin(cx * 127.1 + cy * 311.7) * 43758.5;
+      const jx = (seed - Math.floor(seed)) * cw * 0.5;
+      ctx.fillStyle = detailed ? 'rgba(232,220,196,0.97)' : 'rgba(220,208,184,0.95)';
+      ctx.fillRect(fx - 1, fy - 1, cw + 2, ch + 2);
+      ctx.fillStyle = 'rgba(246,238,218,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(fx + cw * 0.35 + jx * 0.4, fy + ch * 0.42, cw * 0.52, ch * 0.4, 0, 0, 6.29);
+      ctx.ellipse(fx + cw * 0.72, fy + ch * 0.66, cw * 0.44, ch * 0.34, 0, 0, 6.29);
+      ctx.fill();
+      if (detailed && (cx * 7 + cy * 13) % 11 === 0) {
+        ctx.fillStyle = 'rgba(150,128,92,0.55)';
+        ctx.font = 'italic 15px Georgia, serif';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText('?', fx + cw / 2, fy + ch / 2);
+      }
+    }
+  }
 }

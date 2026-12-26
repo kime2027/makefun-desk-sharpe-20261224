@@ -17,6 +17,11 @@ import { drawMinimap, drawBigMap } from './minimap.js';
 import { drawHud, drawTitle, drawPause, drawComplete } from './hud.js';
 import { ensureAudio, setEngine, sfx } from './audio.js';
 import { applyShot, burstConfetti } from './shots.js';
+import { createStoryState, queuePrologue, beginChapter, heartBeat } from './story.js';
+import { createCombatState, playerSwing, playerDodge, updateCombat, checkAchievements } from './combat.js';
+import { daylight } from './render.js';
+import { createLetterState, openBottle, readCarving, MAILBOX, BLESSINGS } from './letters.js';
+import { createBuildState, nearestNode, nodePrompt, gather, placeBuild, updateBuild, nearComfort, BUILDABLES } from './build.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
@@ -43,6 +48,13 @@ function freshState() {
     player: createPlayer(),
     vehicles: createVehicles(),
     quests: createQuestState(),
+    story: createStoryState(),
+    combat: createCombatState(),
+    letters: createLetterState(),
+    build: createBuildState(),
+    explored: new Set(),
+    warmth: 1,
+    cutscene: null,
     villagers: VILLAGERS.map(v => ({ ...v, homeX: v.x, homeY: v.y, facing: Math.PI / 2 })),
     camera: { x: 1620, y: 1120, zoom: 0.62, targetZoom: 0.78 },
     particles: [], toasts: [],
@@ -114,7 +126,13 @@ function updatePrompt() {
     const veh = nearestVehicle();
     const target = G.questTarget;
     const atTarget = target && dist(p.x, p.y, target.x, target.y) < 135;
-    if (atTarget) {
+    const bottle = G.letters.bottles.find(b => dist(p.x, p.y, b.x, b.y) < 78);
+    const node = nearestNode(G.build, p);
+    if (bottle) G.prompt = bottle.read ? 'Re-read the drift letter' : 'Open the drift bottle ✉';
+    else if (node && !atTarget) G.prompt = nodePrompt(node);
+    else if (dist(p.x, p.y, MAILBOX.x, MAILBOX.y) < 95) G.prompt = "Write a blessing at the Watcher's Mailbox";
+    else if (G.lampLit && dist(p.x, p.y, 470, 400) < 150) G.prompt = 'Read the carving inside the lighthouse door';
+    else if (atTarget) {
       G.prompt = G.quests.stage === 'pickup' && G.quests.index < 5
         ? 'Pick up the delivery' : G.quests.index === 5 ? 'Light the great lamp ✦' : 'Deliver the parcel';
     } else if (veh) G.prompt = veh.veh.kind === 'bike' ? 'Ride the motorcycle' : 'Board the sailboat';
@@ -139,10 +157,32 @@ function interact() {
     sfx.ui();
     return;
   }
-  // Quest first: delivering beats chatting.
+  // Drift bottles and the Watcher's Mailbox: small rituals, first.
+  const bottle = G.letters.bottles.find(b => dist(p.x, p.y, b.x, b.y) < 78);
+  if (bottle) {
+    const letter = openBottle(G.letters, bottle);
+    sfx.heart();
+    burstConfetti(G, bottle.x, bottle.y - 30, 30);
+    toast(`✉  A drift letter: “${letter.title}” — album ${G.letters.collected.length}/10`, '#bfe8dc');
+    return;
+  }
+  if (dist(p.x, p.y, MAILBOX.x, MAILBOX.y) < 95) {
+    G.letters.writing = true;
+    sfx.ui();
+    return;
+  }
+  if (G.lampLit && dist(p.x, p.y, 470, 400) < 150) {
+    readCarving(G.letters);
+    sfx.bell();
+    toast('✦  Inside the lighthouse door, a carving catches the lamplight…', '#ffd98a');
+    return;
+  }
+  // Quest next: delivering beats chatting.
+  const questIndexBefore = G.quests.index;
   const event = interactWithQuest(G.quests, p);
   if (event) {
     G.refreshQuestTarget();
+    if (event.type === 'pickup') beginChapter(G.story, questIndexBefore);
     if (event.type === 'pickup') {
       toast(`✉  ${event.message} Follow the golden route.`);
       sfx.pickup();
@@ -151,17 +191,24 @@ function interact() {
       G.lampLit = true;
       G.finaleTimer = 4.6; G.fireworkTimer = 0.1;
       toast('✦  The Duskfall lamp is lit!', '#ffd98a');
-      G.dialogue = { name: 'Wren the Keeper', line: event.message, life: 6 };
+      beginChapter(G.story, questIndexBefore);
+      G.story.queue.push({ name: 'Wren the Keeper', line: event.message });
+      const finaleHeart = heartBeat(G.story, questIndexBefore);
+      if (finaleHeart) G.story.queue.push({ name: 'Emberfall', line: finaleHeart });
       sfx.bell(); sfx.fanfare();
       burstConfetti(G, 470, 180, 150);
       burstConfetti(G, p.x, p.y - 40, 80);
     } else {
       toast(`★  +${event.reward} coins — ${event.quest.title} delivered!`, '#ffd98a');
-      G.dialogue = { name: event.quest.to === 'harbor' ? 'Tomas the Fisher'
+      const speaker = event.quest.to === 'harbor' ? 'Tomas the Fisher'
         : event.quest.to === 'windmill' ? 'Pavel the Miller'
         : event.quest.to === 'shrine' ? 'Suki the Shrinekeeper'
-        : event.quest.to === 'observatory' ? 'Odo the Astronomer' : 'Wren the Keeper',
-        line: event.message, life: 6 };
+        : event.quest.to === 'observatory' ? 'Odo the Astronomer' : 'Wren the Keeper';
+      G.story.queue.push({ name: speaker, line: event.message });
+      const heart = heartBeat(G.story, questIndexBefore);
+      if (heart) G.story.queue.push({ name: speaker, line: heart });
+      // The next chapter opens as the road calls again.
+      if (!G.quests.finished) beginChapter(G.story, G.quests.index);
       sfx.deliver();
       burstConfetti(G, p.x, p.y - 36, 90);
       G.particles.push({ kind: 'floatText', text: `+${event.reward} coins`, x: p.x, y: p.y - 96, vx: 0, vy: 0, rot: 0, vr: 0, life: 1.6, maxLife: 1.6, size: 20 });
@@ -193,14 +240,16 @@ function interact() {
 function spawnAmbientPetals(dt) {
   G.petalTimer -= dt;
   if (G.petalTimer > 0) return;
-  G.petalTimer = 0.22;
+  G.petalTimer = 0.16;
+  // Cherry petals and dandelion seeds share the evening breeze.
+  const seed = Math.random() < 0.42;
   G.particles.push({
-    kind: 'petal',
+    kind: seed ? 'seed' : 'petal',
     x: G.camera.x + (Math.random() - 0.5) * 1700,
     y: G.camera.y - 520 + Math.random() * 240,
-    vx: -24 - Math.random() * 30, vy: 16 + Math.random() * 22,
+    vx: -24 - Math.random() * 30, vy: seed ? 8 + Math.random() * 14 : 16 + Math.random() * 22,
     rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 2.6,
-    life: 7, maxLife: 7, size: 5,
+    life: 8, maxLife: 8, size: 5,
   });
 }
 
@@ -231,10 +280,57 @@ function updateParticles(dt) {
     pt.rot += (pt.vr || 0) * dt;
     if (pt.kind === 'confetti') { pt.vy += 420 * dt; pt.vx *= Math.exp(-1.6 * dt); }
     if (pt.kind === 'spark') { pt.vy -= 30 * dt; }
-    if (pt.kind === 'petal') { pt.x += Math.sin(G.t * 2.2 + pt.rot * 4) * 26 * dt; }
+    if (pt.kind === 'petal' || pt.kind === 'seed') { pt.x += Math.sin(G.t * 2.2 + pt.rot * 4) * 26 * dt; }
+    if (pt.kind === 'shade' || pt.kind === 'heart') { pt.x += Math.sin(G.t * 3 + pt.y * 0.05) * 18 * dt; }
     if (pt.kind === 'floatText') { pt.y -= 44 * dt; }
   }
   G.particles = G.particles.filter(pt => pt.life > 0);
+}
+
+function handleCombatEvents(events) {
+  for (const e of events) {
+    if (e.type === 'swing') sfx.swing();
+    else if (e.type === 'hit') {
+      sfx.hit();
+      for (let i = 0; i < 10; i++)
+        G.particles.push({ kind: 'spark', x: e.x, y: e.y - 18, vx: (Math.random() - 0.5) * 260, vy: -Math.random() * 200, rot: 0, vr: 0, life: 0.55, maxLife: 0.55, size: 3.6 });
+      G.particles.push({ kind: 'floatText', text: `-${e.dmg}`, x: e.x, y: e.y - 58, vx: 0, vy: 0, rot: 0, vr: 0, life: 0.8, maxLife: 0.8, size: 20 });
+    } else if (e.type === 'defeated') {
+      sfx.scatter();
+      // The shade dissolves into violet fireflies and drifting hearts.
+      for (let i = 0; i < 26; i++)
+        G.particles.push({ kind: 'shade', x: e.x + (Math.random() - 0.5) * 44, y: e.y - 16 + (Math.random() - 0.5) * 30, vx: (Math.random() - 0.5) * 90, vy: -40 - Math.random() * 90, rot: 0, vr: 0, life: 1.5 + Math.random(), maxLife: 2.4, size: 4.2 });
+      for (let i = 0; i < 3; i++)
+        G.particles.push({ kind: 'heart', x: e.x + (i - 1) * 22, y: e.y - 34, vx: (i - 1) * 18, vy: -52, rot: 0, vr: 0, life: 1.3, maxLife: 1.3, size: 8 });
+      G.particles.push({ kind: 'floatText', text: `+${e.xp} XP`, x: e.x, y: e.y - 84, vx: 0, vy: 0, rot: 0, vr: 0, life: 1.2, maxLife: 1.2, size: 20 });
+      toast(`✦  ${e.monster.type === 'brute' ? 'Reef Brute' : 'Shadow-thing'} scattered into fireflies!`, '#d8c8ff');
+    } else if (e.type === 'levelup') {
+      sfx.levelup();
+      toast(`★  Level ${e.level}! The lantern burns brighter${e.level >= 3 ? ' — swings hit harder' : ''}.`, '#ffd98a');
+      burstConfetti(G, G.player.x, G.player.y - 40, 70);
+    } else if (e.type === 'playerHurt') {
+      sfx.hurt();
+      G.camera.shake = 9;
+      toast(`♥  Ouch! ${e.hearts} hearts left — dodge with K, or ride away.`, '#ffb3c2');
+    } else if (e.type === 'playerDown') {
+      toast('✦  The isles carry you home… hearts restored at the village green.', '#ffd98a');
+      G.player.x = 1550; G.player.y = 1210; G.player.vx = 0; G.player.vy = 0;
+      burstConfetti(G, G.player.x, G.player.y - 40, 60);
+    } else if (e.type === 'heartPickup') {
+      sfx.heart();
+      G.particles.push({ kind: 'heart', x: e.x, y: e.y - 20, vx: 0, vy: -60, rot: 0, vr: 0, life: 1, maxLife: 1, size: 11 });
+    } else if (e.type === 'coinPickup') {
+      G.quests.coins += e.amount;
+      sfx.coin();
+      G.particles.push({ kind: 'floatText', text: `+${e.amount}`, x: e.x, y: e.y - 26, vx: 0, vy: 0, rot: 0, vr: 0, life: 0.9, maxLife: 0.9, size: 20 });
+    } else if (e.type === 'regen') {
+      sfx.heart();
+    }
+  }
+  for (const a of checkAchievements(G)) {
+    toast(`${a.icon}  Achievement — ${a.title}: ${a.desc}`, '#ffd98a');
+    sfx.levelup();
+  }
 }
 
 function handleWorldEvents(events) {
@@ -291,7 +387,98 @@ function update(dt) {
   if (tapped('KeyR') && G.quests.finished) restart();
   if (G.mapOpen) { updateParticles(dt); return; }
 
+  // Build menu.
+  if (G.build.menuOpen) {
+    spawnAmbientPetals(dt);
+    updateParticles(dt);
+    if (tapped('KeyW') || tapped('ArrowUp')) { G.build.menuIndex = (G.build.menuIndex + BUILDABLES.length - 1) % BUILDABLES.length; sfx.ui(); }
+    if (tapped('KeyS') || tapped('ArrowDown')) { G.build.menuIndex = (G.build.menuIndex + 1) % BUILDABLES.length; sfx.ui(); }
+    if (tapped('Escape') || tapped('KeyB') || tapped('KeyP')) { G.build.menuOpen = false; sfx.ui(); return; }
+    if (tapped('KeyE') || tapped('Enter')) {
+      const result = placeBuild(G.build, p);
+      if (result.ok) {
+        G.build.menuOpen = false;
+        sfx.deliver();
+        burstConfetti(G, result.placed.x, result.placed.y - 40, 60);
+        toast(`${result.item.icon}  ${result.item.name} placed — the isles feel warmer already.`, '#ffd98a');
+        if (G.build.placed.length === 1) toast('✦  Achievement — First Comfort Built', '#ffd98a');
+      } else {
+        toast(`🪵  ${result.reason}`);
+        sfx.bump();
+      }
+    }
+    return;
+  }
+
+  // Reading a drift letter / writing a blessing: quiet, unhurried screens.
+  if (G.letters.reading) {
+    G.letters.reading.chars += dt * 52;
+    spawnAmbientPetals(dt);
+    updateParticles(dt);
+    if (tapped('KeyE') || tapped('Space') || tapped('Enter') || tapped('Escape') || input.mouse.clicked) {
+      if (G.letters.reading.chars < G.letters.reading.letter.body.length && !tapped('Escape'))
+        G.letters.reading.chars = G.letters.reading.letter.body.length;
+      else G.letters.reading = null;
+      sfx.ui();
+    }
+    return;
+  }
+  if (G.letters.writing) {
+    spawnAmbientPetals(dt);
+    updateParticles(dt);
+    if (tapped('KeyW') || tapped('ArrowUp')) { G.letters.writeIndex = (G.letters.writeIndex + BLESSINGS.length - 1) % BLESSINGS.length; sfx.ui(); }
+    if (tapped('KeyS') || tapped('ArrowDown')) { G.letters.writeIndex = (G.letters.writeIndex + 1) % BLESSINGS.length; sfx.ui(); }
+    if (tapped('Escape') || tapped('KeyP')) { G.letters.writing = false; sfx.ui(); return; }
+    if (tapped('KeyE') || tapped('Enter')) {
+      G.letters.writing = false;
+      G.letters.sent += 1;
+      sfx.deliver();
+      burstConfetti(G, MAILBOX.x, MAILBOX.y - 70, 80);
+      for (let i = 0; i < 5; i++)
+        G.particles.push({ kind: 'heart', x: MAILBOX.x + (i - 2) * 26, y: MAILBOX.y - 80, vx: (i - 2) * 22, vy: -70, rot: 0, vr: 0, life: 1.6, maxLife: 1.6, size: 10 });
+      toast('✉  Sealed with wax and given to the tide. Somewhere, a stranger will smile.', '#ffd98a');
+      if (G.letters.sent === 1) toast('✦  Achievement — First Blessing Sent', '#ffd98a');
+    }
+    return;
+  }
+
+  // Story cutscenes: the world holds its breath while lines play.
+  if (G.story.card) { G.story.card.life -= dt; if (G.story.card.life <= 0) G.story.card = null; }
+  if (!G.cutscene && G.story.queue.length && G.finaleTimer <= 0) {
+    const next = G.story.queue.shift();
+    G.cutscene = { ...next, chars: 0 };
+    sfx.story();
+  }
+  if (G.cutscene) {
+    G.cutscene.chars += dt * 46;
+    updateVillagers(dt);
+    spawnAmbientPetals(dt);
+    updateParticles(dt);
+    if (tapped('KeyE') || tapped('Space') || tapped('Enter') || input.mouse.clicked) {
+      if (G.cutscene.chars < G.cutscene.line.length) G.cutscene.chars = G.cutscene.line.length;
+      else G.cutscene = null;
+      sfx.ui();
+    }
+    return;
+  }
+
   if (tapped('KeyE')) interact();
+  // Guardian combat: swing the lantern, dodge-roll through danger.
+  if (tapped('KeyJ') || tapped('Space') || tapped('KeyF')) handleCombatEvents(playerSwing(G.combat, p));
+  if (tapped('KeyK') || tapped('KeyL')) { if (playerDodge(G.combat, p)) sfx.dodge(); }
+  // Gather & build: G gathers, B opens the build menu.
+  if (tapped('KeyG') && p.mode === 'foot') {
+    const ev = gather(G.build, nearestNode(G.build, p));
+    if (ev) {
+      sfx.pickup();
+      const icons = { wood: '🪵 +1 wood', stone: '🪨 +1 stone', flower: '🌸 +1 flowers' };
+      G.particles.push({ kind: 'floatText', text: icons[ev.kind], x: ev.x, y: ev.y - 52, vx: 0, vy: 0, rot: 0, vr: 0, life: 1, maxLife: 1, size: 20 });
+      for (let i = 0; i < 8; i++)
+        G.particles.push({ kind: 'petal', x: ev.x + (Math.random() - 0.5) * 40, y: ev.y - 20, vx: (Math.random() - 0.5) * 90, vy: -40 - Math.random() * 60, rot: Math.random() * 6, vr: 3, life: 0.9, maxLife: 0.9, size: 5 });
+      if (G.build.gathered === 1) toast('🪵  Gathered! Press B to build a campfire, lantern or flower arch.');
+    }
+  }
+  if (tapped('KeyB') && p.mode === 'foot') { G.build.menuOpen = true; sfx.ui(); }
   ensureAudioOnFirstInput();
 
   const events = [];
@@ -332,6 +519,22 @@ function update(dt) {
     sfx.pickup();
   }
 
+  // Shadow-things prowl the wilds; night makes them bold.
+  handleCombatEvents(updateCombat(G.combat, p, dt, daylight(G.timeOfDay).darkness, G.lampLit, G.t));
+  updateBuild(G.build, dt);
+  // Resting by a campfire or bench mends hearts and warmth.
+  if (nearComfort(G.build, p)) {
+    G.comfortT = (G.comfortT || 0) + dt;
+    if (G.comfortT > 5 && G.combat.hearts < G.combat.maxHearts) {
+      G.comfortT = 0; G.combat.hearts += 1; sfx.heart();
+      G.particles.push({ kind: 'heart', x: p.x, y: p.y - 56, vx: 0, vy: -46, rot: 0, vr: 0, life: 1.2, maxLife: 1.2, size: 11 });
+    }
+  }
+  // Fog of exploration: the chart fills in where the courier has been.
+  revealExploration(p.x, p.y);
+  // Light survival: warmth fades on cold nights, returns by fire and day.
+  updateWarmth(dt);
+
   updateVillagers(dt);
   updatePrompt();
   if (G.dialogue) { G.dialogue.life -= dt; if (G.dialogue.life <= 0) G.dialogue = null; }
@@ -347,7 +550,9 @@ function update(dt) {
     G.waypoint = { x: mouseWorld.x, y: mouseWorld.y };
     sfx.ui();
   }
-  if (input.mouse.wheel) G.camera.targetZoom = clamp(G.camera.targetZoom - input.mouse.wheel * 0.09, 0.42, 1.2);
+  if (input.mouse.wheel) G.camera.targetZoom = clamp(G.camera.targetZoom - input.mouse.wheel * 0.09, 0.34, 1.45);
+  if (tapped('Equal') || tapped('NumpadAdd')) G.camera.targetZoom = clamp(G.camera.targetZoom + 0.14, 0.34, 1.45);
+  if (tapped('Minus') || tapped('NumpadSubtract')) G.camera.targetZoom = clamp(G.camera.targetZoom - 0.14, 0.34, 1.45);
 
   // Camera: smooth follow with velocity lookahead; eases out at speed.
   const speedZoom = G.camera.targetZoom * (1 - G.speedRatio * 0.16);
@@ -403,6 +608,8 @@ function startRoute() {
   ensureAudio(); audioArmed = true;
   G.screen = 'playing';
   G.camera.targetZoom = 0.8;
+  queuePrologue(G.story);
+  beginChapter(G.story, 0);
   toast('✉  Mira the Baker is waiting in Emberwick Village.');
   sfx.pickup();
 }
@@ -412,6 +619,8 @@ function restart() {
   G = freshState();
   G.shotMode = keepShot;
   G.screen = 'playing';
+  queuePrologue(G.story);
+  beginChapter(G.story, 0);
   toast('✉  A new dawn, a new route. Mira is waiting.');
 }
 
@@ -420,6 +629,32 @@ function screenToWorld(sx, sy) {
     x: (sx - view.w / 2) / G.camera.zoom + G.camera.x,
     y: (sy - view.h / 2) / G.camera.zoom + G.camera.y,
   };
+}
+
+
+// ---- Exploration fog & warmth (light survival) --------------------------------
+export const FOG_CELL = 120;
+export function fogKey(x, y) { return `${Math.floor(x / FOG_CELL)},${Math.floor(y / FOG_CELL)}`; }
+function revealExploration(x, y) {
+  const r = 300;
+  for (let cx = Math.floor((x - r) / FOG_CELL); cx <= Math.floor((x + r) / FOG_CELL); cx++)
+    for (let cy = Math.floor((y - r) / FOG_CELL); cy <= Math.floor((y + r) / FOG_CELL); cy++) {
+      const wx = cx * FOG_CELL + FOG_CELL / 2, wy = cy * FOG_CELL + FOG_CELL / 2;
+      if (Math.hypot(wx - x, wy - y) < r) G.explored.add(`${cx},${cy}`);
+    }
+}
+function updateWarmth(dt) {
+  const darkness = daylight(G.timeOfDay).darkness;
+  const byFire = nearComfort(G.build, G.player);
+  if (byFire || darkness < 0.3 || G.lampLit) G.warmth = clamp(G.warmth + dt * 0.05, 0, 1);
+  else G.warmth = clamp(G.warmth - dt * 0.008 * darkness, 0, 1);
+  if (G.warmth <= 0.02 && !G._coldWarned) {
+    G._coldWarned = true;
+    toast('❄  The night is cold — build a campfire (B) or rest by a lantern-lit bench.', '#bfe0ff');
+  }
+  if (G.warmth > 0.4) G._coldWarned = false;
+  // Cold slows the courier a little; it never kills. Emberfall is kind.
+  if (G.warmth < 0.15 && G.player.mode === 'foot') { G.player.vx *= 0.985; G.player.vy *= 0.985; }
 }
 
 // ---- Render -------------------------------------------------------------------------------

@@ -3,7 +3,11 @@
 
 import { clamp, dist, roundedRect } from './config.js';
 import { currentQuest, questHeadline, shardsFound, QUEST_CHAIN } from './quests.js';
-import { daylight } from './render.js';
+import { daylight, drawHeart } from './render.js';
+import { xpForLevel } from './combat.js';
+import { FINALE_LETTER } from './story.js';
+import { BLESSINGS, LETTERS } from './letters.js';
+import { BUILDABLES, canAfford, costText } from './build.js';
 
 const INK = 'rgba(20,32,44,0.78)';
 const PAPER = '#fff7e6';
@@ -45,11 +49,247 @@ export function drawHud(ctx, G, view) {
   drawQuestCard(ctx, G);
   drawCompass(ctx, G, view);
   drawPurse(ctx, G, view);
+  drawHeartsAndLevel(ctx, G, view);
+  drawResources(ctx, G, view);
   drawStaminaAndSpeed(ctx, G, view);
   drawOffscreenArrow(ctx, G, view);
-  if (G.prompt) drawPrompt(ctx, G, view);
+  if (G.prompt && !G.cutscene) drawPrompt(ctx, G, view);
   drawToasts(ctx, G, view);
-  if (G.dialogue) drawDialogue(ctx, G, view);
+  if (G.dialogue && !G.cutscene) drawDialogue(ctx, G, view);
+  if (G.story && G.story.card) drawChapterCard(ctx, G, view);
+  if (G.cutscene) drawCutscene(ctx, G, view);
+  if (G.letters && G.letters.reading) drawLetter(ctx, G, view);
+  if (G.letters && G.letters.writing) drawWriting(ctx, G, view);
+  if (G.build && G.build.menuOpen) drawBuildMenu(ctx, G, view);
+}
+
+// Resources pouch, bottom-left above stamina.
+function drawResources(ctx, G, view) {
+  if (!G.build) return;
+  const r = G.build.resources;
+  const x = 22, y = view.h - 148;
+  panel(ctx, x, y, 268, 42, 21);
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = PAPER;
+  ctx.fillText(`🪵 ${r.wood}   🪨 ${r.stone}   🌸 ${r.flower}`, x + 20, y + 22);
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 13px Georgia, serif';
+  ctx.textAlign = 'right';
+  ctx.fillText('G gather · B build', x + 252, y + 22);
+}
+
+function drawBuildMenu(ctx, G, view) {
+  ctx.fillStyle = 'rgba(8,16,28,0.45)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = Math.min(700, view.w - 90), h = 430;
+  const x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
+  panel(ctx, x, y, w, h, 22);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillText('🪵  GATHER · BUILD · LEAVE IT WARMER  🌸', view.w / 2, y + 34);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 28px Georgia, serif';
+  ctx.fillText('Build a little comfort', view.w / 2, y + 68);
+  const r = G.build.resources;
+  ctx.font = '16.5px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.9)';
+  ctx.fillText(`You carry  🪵 ${r.wood} wood · 🪨 ${r.stone} stone · 🌸 ${r.flower} flowers`, view.w / 2, y + 98);
+  BUILDABLES.forEach((item, i) => {
+    const by = y + 138 + i * 52;
+    const selected = i === G.build.menuIndex;
+    const afford = canAfford(G.build, item);
+    if (selected) {
+      ctx.fillStyle = afford ? 'rgba(255,140,66,0.92)' : 'rgba(120,110,110,0.85)';
+      roundedRect(ctx, x + 30, by - 22, w - 60, 46, 16); ctx.fill();
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = selected ? '#fff7e6' : afford ? PAPER : 'rgba(255,247,230,0.45)';
+    ctx.font = `bold 19px Georgia, serif`;
+    ctx.fillText(`${item.icon} ${item.name}`, x + 52, by - 6);
+    ctx.font = '14.5px Georgia, serif';
+    ctx.fillStyle = selected ? 'rgba(255,247,230,0.92)' : 'rgba(255,247,230,0.62)';
+    ctx.fillText(item.desc, x + 52, by + 14);
+    ctx.textAlign = 'right';
+    ctx.font = 'bold 17px Georgia, serif';
+    ctx.fillStyle = selected ? '#fff7e6' : afford ? GOLD : 'rgba(255,160,140,0.8)';
+    ctx.fillText(costText(item), x + w - 52, by);
+    ctx.textAlign = 'center';
+  });
+  ctx.fillStyle = 'rgba(255,247,230,0.8)';
+  ctx.font = '14.5px Georgia, serif';
+  ctx.fillText('W/S choose · E place in front of you · Esc close · gather with G near trees, rocks and flowers', view.w / 2, y + h - 22);
+}
+
+// A drift letter, opened like parchment.
+function drawLetter(ctx, G, view) {
+  const { letter, chars } = G.letters.reading;
+  ctx.fillStyle = 'rgba(8,16,28,0.45)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = Math.min(680, view.w - 90), h = 330;
+  const x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 26; ctx.shadowOffsetY = 8;
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, '#fff8e8'); grad.addColorStop(1, '#f3e3c2');
+  ctx.fillStyle = grad;
+  roundedRect(ctx, x, y, w, h, 14); ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(180,140,80,0.65)'; ctx.lineWidth = 2;
+  roundedRect(ctx, x + 10, y + 10, w - 20, h - 20, 10); ctx.stroke();
+  // Wax seal.
+  ctx.fillStyle = '#c65b3f';
+  ctx.beginPath(); ctx.arc(x + w - 52, y + 52, 21, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#ffe9a3';
+  ctx.font = 'bold 19px Georgia, serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('✉', x + w - 52, y + 53);
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#8a6d3b';
+  ctx.font = 'bold 13px Georgia, serif';
+  ctx.fillText(`✦ DRIFT LETTER · ${letter.place.toUpperCase()}`, x + 36, y + 42);
+  ctx.fillStyle = '#3a2c1e';
+  ctx.font = 'bold 30px Georgia, serif';
+  ctx.fillText(letter.title, x + 36, y + 78);
+  ctx.font = 'italic 20px Georgia, serif';
+  ctx.fillStyle = '#4a3a28';
+  const shown = letter.body.slice(0, Math.floor(chars));
+  const endY = wrapText(ctx, shown, x + 36, y + 122, w - 72, 29);
+  ctx.font = 'italic 17px Georgia, serif';
+  ctx.fillStyle = '#8a6d3b';
+  ctx.fillText(`— ${letter.from}`, x + 36, Math.min(endY + 38, y + h - 58));
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#b84a32';
+  const done = chars >= letter.body.length;
+  ctx.globalAlpha = done ? 0.65 + 0.35 * Math.sin(G.t * 5) : 0.45;
+  ctx.fillText(`album ${G.letters.collected.length}/${LETTERS.length} · E ▸`, x + w - 30, y + h - 30);
+  ctx.globalAlpha = 1;
+}
+
+// Writing a blessing at the Watcher's Mailbox: choose, seal, send.
+function drawWriting(ctx, G, view) {
+  ctx.fillStyle = 'rgba(8,16,28,0.45)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const w = Math.min(720, view.w - 90), h = 372;
+  const x = view.w / 2 - w / 2, y = view.h / 2 - h / 2;
+  panel(ctx, x, y, w, h, 22);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.fillText('✉  THE WATCHER’S MAILBOX  ✉', view.w / 2, y + 36);
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 28px Georgia, serif';
+  ctx.fillText('Write a blessing for a stranger', view.w / 2, y + 72);
+  ctx.font = 'italic 16.5px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,247,230,0.88)';
+  ctx.fillText('Choose with W/S or ↑/↓ — E seals it with wax and gives it to the tide.', view.w / 2, y + 102);
+  BLESSINGS.forEach((text, i) => {
+    const by = y + 140 + i * 42;
+    const selected = i === G.letters.writeIndex;
+    if (selected) {
+      ctx.fillStyle = 'rgba(255,140,66,0.92)';
+      roundedRect(ctx, x + 34, by - 18, w - 68, 37, 18); ctx.fill();
+    }
+    ctx.fillStyle = selected ? '#fff7e6' : 'rgba(255,247,230,0.82)';
+    ctx.font = `${selected ? 'bold ' : ''}17.5px Georgia, serif`;
+    ctx.fillText(`${selected ? '✦ ' : ''}${text}`, view.w / 2, by);
+  });
+  ctx.fillStyle = 'rgba(255,247,230,0.75)';
+  ctx.font = '14.5px Georgia, serif';
+  ctx.fillText(`letters collected ${G.letters.collected.length}/${LETTERS.length} · blessings sent ${G.letters.sent} · Esc to step away`, view.w / 2, y + h - 24);
+}
+
+// Hearts, level badge and XP bar under the quest card.
+function drawHeartsAndLevel(ctx, G, view) {
+  if (!G.combat) return;
+  const c = G.combat;
+  const x = 22, y = 168;
+  panel(ctx, x, y, 372, 52, 16);
+  for (let i = 0; i < c.maxHearts; i++) {
+    const hx = x + 30 + i * 34, hy = y + 26;
+    const filled = i < c.hearts;
+    if (filled && c.invulnT > 0.6) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(G.t * 18);
+    drawHeart(ctx, hx, hy, 12.5, filled ? '#ff7d9c' : 'rgba(255,247,230,0.22)');
+    ctx.globalAlpha = 1;
+  }
+  const lx = x + 372 - 118;
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 15px Georgia, serif';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(`★ Lv.${c.level}`, lx, y + 17);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  roundedRect(ctx, lx, y + 30, 96, 9, 4.5); ctx.fill();
+  const ratio = clamp(c.xp / xpForLevel(c.level), 0, 1);
+  const grad = ctx.createLinearGradient(lx, 0, lx + 96, 0);
+  grad.addColorStop(0, '#ffb347'); grad.addColorStop(1, '#ff8fab');
+  ctx.fillStyle = grad;
+  if (ratio > 0.01) { roundedRect(ctx, lx, y + 30, 96 * ratio, 9, 4.5); ctx.fill(); }
+  if (c.defeated > 0) {
+    ctx.fillStyle = 'rgba(255,247,230,0.85)';
+    ctx.font = '13px Georgia, serif';
+    ctx.fillText(`shades scattered: ${c.defeated}`, x + 24, y + 66);
+  }
+  // Warmth: a small sun that dims on cold nights.
+  if (typeof G.warmth === 'number') {
+    const wx = x + 372 - 118, wy = y + 66;
+    ctx.font = '13px Georgia, serif';
+    ctx.fillStyle = G.warmth < 0.25 ? '#bfe0ff' : GOLD;
+    ctx.textAlign = 'left';
+    ctx.fillText(G.warmth < 0.25 ? '❄ cold — find a fire' : '☀ warm', wx, wy);
+  }
+}
+
+// Cinematic chapter title card, fading in and out.
+function drawChapterCard(ctx, G, view) {
+  const card = G.story.card;
+  const a = clamp(Math.min(card.life, card.maxLife - card.life) / 0.7, 0, 1);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.fillStyle = 'rgba(10,22,36,0.34)';
+  ctx.fillRect(0, view.h * 0.30, view.w, 128);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 17px Georgia, serif';
+  ctx.fillText('✦  EMBERFALL ISLES  ✦', view.w / 2, view.h * 0.30 + 30);
+  ctx.shadowColor = 'rgba(0,0,0,0.6)'; ctx.shadowBlur = 14;
+  ctx.fillStyle = PAPER;
+  ctx.font = 'bold 42px Georgia, serif';
+  ctx.fillText(card.title, view.w / 2, view.h * 0.30 + 72);
+  ctx.shadowBlur = 0;
+  ctx.font = 'italic 20px Georgia, serif';
+  ctx.fillStyle = '#ffd98a';
+  ctx.fillText(card.sub, view.w / 2, view.h * 0.30 + 108);
+  ctx.restore();
+}
+
+// Story cutscene dialogue: letterboxed, typewriter-ish, E / click to advance.
+function drawCutscene(ctx, G, view) {
+  const cs = G.cutscene;
+  ctx.fillStyle = 'rgba(8,16,28,0.42)';
+  ctx.fillRect(0, 0, view.w, 64);
+  ctx.fillRect(0, view.h - 64, view.w, 64);
+  const w = Math.min(860, view.w - 90);
+  const x = view.w / 2 - w / 2, y = view.h - 196;
+  panel(ctx, x, y, w, 118, 20);
+  ctx.font = 'bold 15px Georgia, serif';
+  const nameW = ctx.measureText(cs.name).width + 30;
+  ctx.fillStyle = 'rgba(255,140,66,0.92)';
+  roundedRect(ctx, x + 20, y + 14, nameW, 26, 13); ctx.fill();
+  ctx.fillStyle = PAPER;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(cs.name, x + 35, y + 28);
+  ctx.font = 'italic 21px Georgia, serif';
+  const shown = cs.line.slice(0, Math.floor(cs.chars));
+  wrapText(ctx, shown, x + 26, y + 64, w - 52, 27);
+  ctx.fillStyle = GOLD;
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.textAlign = 'right';
+  const done = cs.chars >= cs.line.length;
+  ctx.globalAlpha = done ? 0.65 + 0.35 * Math.sin(G.t * 5) : 0.4;
+  ctx.fillText(done ? 'E ▸' : '…', x + w - 24, y + 100);
+  ctx.globalAlpha = 1;
 }
 
 function drawQuestCard(ctx, G) {
@@ -282,8 +522,9 @@ export function drawTitle(ctx, G, view) {
   ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
   ctx.font = '19px Georgia, serif';
   ctx.fillStyle = 'rgba(255,247,230,0.95)';
-  ctx.fillText('Ride, sail and walk five islands before dark. Six deliveries, twelve ember shards,', view.w / 2, view.h * 0.16 + 168);
-  ctx.fillText('and one great lamp waiting for its light.', view.w / 2, view.h * 0.16 + 196);
+  ctx.fillText('Ten years ago the lamp went dark and the mail boat never came home.', view.w / 2, view.h * 0.16 + 168);
+  ctx.fillText('Tonight, ride your mother’s route. Six deliveries, shadow-things to scatter,', view.w / 2, view.h * 0.16 + 196);
+  ctx.fillText('and one great lamp waiting for its light.', view.w / 2, view.h * 0.16 + 224);
   // Start button.
   const bw = 340, bh = 62, bx = view.w / 2 - bw / 2, by = view.h * 0.72;
   const pulse = 1 + Math.sin(G.t * 3) * 0.015;
@@ -299,8 +540,8 @@ export function drawTitle(ctx, G, view) {
   ctx.restore();
   ctx.font = '16.5px Georgia, serif';
   ctx.fillStyle = 'rgba(255,247,230,0.9)';
-  ctx.fillText('WASD / arrows — move      Shift — sprint & boost      E — talk, deliver, ride', view.w / 2, by + bh + 42);
-  ctx.fillText('Mouse — aim lantern · click sets a waypoint      M — map      P — pause      Wheel — zoom', view.w / 2, by + bh + 70);
+  ctx.fillText('WASD — move      Shift — sprint & boost      E — talk, deliver, ride', view.w / 2, by + bh + 42);
+  ctx.fillText('J / Space — swing lantern      K — dodge roll      M — map      P — pause      Wheel — zoom', view.w / 2, by + bh + 70);
   G._startButton = { x: bx, y: by, w: bw, h: bh };
 }
 
@@ -318,9 +559,9 @@ export function drawPause(ctx, G, view) {
   const lines = [
     `Deliveries made: ${G.quests.delivered} of ${QUEST_CHAIN.length}`,
     `Coins: ${G.quests.coins}    Ember shards: ${shardsFound(G.quests)} of 12`,
-    '',
+    G.combat ? `Level ${G.combat.level} · shades scattered: ${G.combat.defeated} · achievements: ${G.combat.achievements.length}` : '',
     'WASD move · Shift sprint/boost · E interact',
-    'M map · mouse aims the lantern · wheel zooms',
+    'J/Space swing lantern · K dodge · M map · wheel zooms',
     '',
     'Press P or Esc to keep riding.',
   ];
@@ -353,11 +594,15 @@ export function drawComplete(ctx, G, view) {
     'Every parcel delivered, and the Duskfall Lighthouse',
     'burns over Emberfall once more.',
     '',
-    `Time on the route: ${mins}:${String(secs).padStart(2, '0')}    Coins earned: ${G.quests.coins}`,
-    `Ember shards found: ${shardsFound(G.quests)} of 12`,
+    `Time on the route: ${mins}:${String(secs).padStart(2, '0')}    Coins: ${G.quests.coins}    Shards: ${shardsFound(G.quests)}/12`,
+    G.combat ? `Level ${G.combat.level} · shades scattered: ${G.combat.defeated} · achievements: ${G.combat.achievements.length}` : '',
     '',
     'Press Enter to keep exploring the isles,',
     'or R to ride the route again from dawn.',
   ];
   lines.forEach((line, i) => ctx.fillText(line, view.w / 2, y + 176 + i * 27));
+  // Wren's letter, beneath the panel, in her own hand.
+  ctx.font = 'italic 19px Georgia, serif';
+  ctx.fillStyle = 'rgba(255,240,214,0.96)';
+  FINALE_LETTER.forEach((line, i) => ctx.fillText(line, view.w / 2, y + h + 34 + i * 26));
 }
